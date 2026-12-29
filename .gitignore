@@ -1,0 +1,6 @@
+/spikes/tinyasr/upstream/
+/spikes/tinyasr/assets/
+**/target/
+*.wav
+*.pcm
+.env

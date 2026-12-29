@@ -1,0 +1,56 @@
+# Architecture
+
+The proposed service owns the draft. Each client renders a revision of that draft. The [insertion coordinator](insertion.md) controls preview and delivery for every client.
+
+```text
+Hotkey or gesture ─┐
+Overlay ───────────┼── local IPC ── session coordinator ── insertion coordinator ── target adapter
+Embedded keyboard ─┤                       │
+CLI ───────────────┘                revisioned draft ── optional text processor
+                                           ↑
+PipeWire → bounded audio queue → recognition adapter
+```
+
+## Boundaries
+
+| Owner | Responsibility | Test double |
+|---|---|---|
+| Core library | Session transitions, revisions, consent and routing | Deterministic clock, scripted commands |
+| User service | Microphone lease, model cache, worker lifetime, IPC | PCM replay, private socket |
+| Recognition provider | Audio in, typed text revisions and turn signals out | Recorded protocol events with synthetic content |
+| Processor | Original text plus explicit instruction in, candidate text out | Identity or failing processor |
+| Insertion coordinator | Apply the [shared policy](insertion.md), track delivered spans and handle revision conflicts | Scripted receipts |
+| Target adapter | Report field evidence and implement supported native operations | Fake editor |
+| Clients | Trigger, show status, preview, accept, cancel | Headless test client |
+
+The core has no compositor, theme, provider SDK or host application dependency. A keyboard can render the same draft inline or ask the service to show the standalone overlay. Only one client holds the session control lease. A handoff transfers that lease explicitly.
+
+## Lifecycle
+
+1. A client requests start. Resolve the [destination lock](insertion.md#destination-lock) before mapping any overlay or acquiring audio. An unknown target requires explicit draft-only mode. A known sensitive target blocks capture.
+2. Acquire the microphone for this session. Show recording only after capture starts. Deliver bounded chunks to a worker. Report an overrun instead of silently losing audio.
+3. Publish updated drafts. Route revisions through the selected insertion mode. End-of-turn events are hints. Silence never stops the session. Stop closes capture and flushes the provider once. Stop only disarms automatic delivery before the flush. Stop & insert preserves authorized delivery to the original target. Cancel invalidates outstanding work, releases capture and drops the draft.
+4. In review mode, present the final draft for approval. A requested processor creates an alternative tied to the original revision. Undo restores the original draft inside HyprDikta. Stale responses cannot affect newer sessions.
+5. In review mode, Accept includes the session, revision and unique request ID. Recheck the target immediately before delivery. Consume the request once. If delivery is uncertain, ask the user to inspect the field and never retry automatically.
+
+The service releases capture on owner loss. Reconnection can recover a pending draft for a limited in-memory interval. A service restart invalidates all old handles. Model memory may stay resident while the microphone is closed.
+
+## Embedding and IPC
+
+Proposed transport is a per-user Unix socket below `$XDG_RUNTIME_DIR/hyprdikta/` with a private directory, peer UID checks and versioned, size-limited JSON messages. Use tagged Rust enums internally and generate schemas or conformance fixtures for other clients. Distinguish permission to trigger a session from permission to read its text. Same-UID peer checks alone cannot establish trust among unrelated applications.
+
+A client negotiates protocol version and capabilities, requests a delivery mode at Start and uses Stop with an explicit delivery choice, Cancel, Snapshot, Subscribe or Insert. Rewrite and SelectRevision are deferred. Replies carry request IDs. Events carry session ID and increasing revision or sequence numbers. On a gap, request a snapshot. Never transport executable commands in transcript fields.
+
+Hyprland owns global bindings and edge recognition. An Omarchy adapter resolves theme, motion, scale and placement. A keyboard owns gestures inside its input region. The overlay takes no keyboard focus, reserves no space and only accepts input on visible controls. A different desktop can supply a new trigger and insertion adapter without changing recognition.
+
+## Destination feedback
+
+The target adapter supplies evidence. The coordinator derives [readiness and delivery state](insertion.md#target-readiness-and-feedback) and publishes a snapshot plus ordered updates. Each client renders the same state. A native decoration or passive desktop layer can show the badge and field highlight. Choose one renderer per cue. The renderer receives geometry and display state without write access or transcript content. Focus changes update availability without changing the destination. Discard updates for a previous binding.
+
+## Target evidence
+
+The [insertion contract](insertion.md) defines the adapter boundary. A [terminal adapter](insertion.md#terminal-caret) binds the foreground window and assumes the user maintains the insertion point.
+
+Track the compositor window identity, focus generation and, where available, a field identity and input purpose. Avoid collecting field content. A terminal window cannot reliably distinguish a shell from an editor or nested terminal prompt. A window match alone is weak evidence. Outside the explicit terminal mode, when a field cannot be verified, offer an explicit copy action with a clipboard privacy warning. Never redirect the draft to a newly focused application.
+
+Prefer a cooperative field or input-method commit where supported. Evaluate accessibility and virtual-keyboard delivery separately. Clipboard paste is opt-in. A check followed by synthetic keys can race a focus change. Classify this route as best effort and limit live synthetic typing to the recognized terminal route in Live mode.
