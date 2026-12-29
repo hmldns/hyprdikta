@@ -84,6 +84,37 @@ FloatingWindow {
                     value: window.settings.preview
                     onChanged: value => window.change("preview",value)
                 }
+                CheckRow {
+                    width: parent.width
+                    label: "Fade toolbar when idle"
+                    checked: window.settings.fadeIdle
+                    onClicked: window.change("fadeIdle", !window.settings.fadeIdle)
+                }
+                Column {
+                    visible: window.settings.fadeIdle
+                    width: parent.width
+                    spacing: window.theme.gap
+                    Text {
+                        text: "Idle transparency · " + Math.round(level.liveValue) + "%"
+                        color: window.theme.fg
+                        font.family: window.theme.family
+                        font.pixelSize: window.theme.body
+                    }
+                    FadeSlider {
+                        id: level
+                        width: parent.width
+                        setting: window.settings.transparency
+                        onCommit: amount => window.change("transparency",Math.round(amount))
+                    }
+                    Choice {
+                        theme: window.theme
+                        width: parent.width
+                        label: "Fade after"
+                        options: [1,2,3,5,10,15,30].map(n=>({value:String(n),label:n+" s"}))
+                        value: String(window.settings.fadeDelay)
+                        onChanged: value => window.change("fadeDelay",Number(value))
+                    }
+                }
                 Choice {
                     theme: window.theme
                     width: parent.width

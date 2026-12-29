@@ -4,6 +4,19 @@ import Quickshell.Io
 import qs.Commons as O
 
 Scope {
+    id: theme
+    // Commons exports the theme warning role, but not the green swatch.
+    property color success: accent
+    function readGreen() {
+        const raw = O.Color.colorsFile.text()
+        const match = raw.match(/^\s*(?:green|color2)\s*=\s*["']?(#[0-9a-fA-F]{6})/m)
+        success = match ? match[1] : accent
+    }
+    Component.onCompleted: readGreen()
+    Connections {
+        target: O.Color.colorsFile
+        function onLoaded() { theme.readGreen() }
+    }
     readonly property color bg: O.Color.popups.background
     readonly property color fg: O.Color.popups.text
     readonly property color accent: O.Color.accent

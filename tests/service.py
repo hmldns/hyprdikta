@@ -97,7 +97,7 @@ with tempfile.TemporaryDirectory(prefix="hd-test.", dir="/tmp") as work:
         print("cold service ms", round((time.monotonic() - t) * 1000), flush=True)
         send(
             "configure",
-            settings={"language": "uk", "dock": "top-right", "keepOpen": True},
+            settings={"language": "uk", "dock": "top-right", "keepOpen": True, "fadeIdle": False, "transparency": 55, "fadeDelay": 5},
         )
         receive()
         assert state["settings"]["language"] == "uk"
@@ -108,6 +108,8 @@ with tempfile.TemporaryDirectory(prefix="hd-test.", dir="/tmp") as work:
         assert (
             state["settings"]["dock"] == "top-right" and state["settings"]["keepOpen"]
         )
+        assert not state["settings"]["fadeIdle"]
+        assert state["settings"]["transparency"] == 55 and state["settings"]["fadeDelay"] == 5
         send("configure", settings={"language": "en"})
         receive()
         t = time.monotonic()

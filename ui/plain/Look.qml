@@ -6,7 +6,8 @@ Scope {
     readonly property color bg: palette.window
     readonly property color fg: palette.windowText
     readonly property color accent: palette.highlight
-    readonly property color warn: fg
+    readonly property color success: palette.window.hslLightness < 0.5 ? "#86d7a3" : "#17663d"
+    readonly property color warn: palette.window.hslLightness < 0.5 ? "#ecc267" : "#875200"
     readonly property color error: fg
     readonly property string family: "monospace"
     readonly property int body: Math.max(12, Qt.application.font.pixelSize)

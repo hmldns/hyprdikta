@@ -8,7 +8,7 @@ ShellRoot {
     id: app
     Look { id: look }
     property var snapshot: null
-    property var prefs: ({language:"en", immediate:true, live:true, keepOpen:false, preview:"pending", dock:"bottom-left", swipe:true})
+    property var prefs: ({language:"en", immediate:true, live:true, keepOpen:false, preview:"pending", dock:"bottom-left", swipe:true, fadeIdle:true, transparency:70, fadeDelay:2})
     property int serial: 0
     readonly property var candidate: Hyprland.activeToplevel?.lastIpcObject
     readonly property string candidateName: candidate?.class || "Focus a window"
@@ -33,7 +33,8 @@ ShellRoot {
     readonly property bool full: expanded || prefs.preview === "full"
     readonly property bool hasText: showWords && !!(session.pending || session.partial || (full && session.sent))
     readonly property bool reviewing: phase==="review" || phase==="error"
-    readonly property string focusLabel: closed ? "Lost" : location==="unavailable" ? "?" : away ? "Away" : ""
+    readonly property bool canReturn: !idle && !!target && location==="away"
+    readonly property bool focused: idle ? !!candidate?.address : !!target && location==="here"
     readonly property string status: {
         if (!ready) return "Connecting…"
         if (phase === "error") return "Check dictation"
@@ -49,15 +50,45 @@ ShellRoot {
     // Measure from the first audio block. The refresh interval never counts as elapsed time.
     property double captureStart: 0
     property int elapsed: 0
-    onRecordingChanged: {
-        if (recording) captureStart=Date.now()
-        elapsed=0
-    }
     Timer {
         interval: 250
         repeat: true
         running: app.recording
         onTriggered: app.elapsed=Math.max(0,Math.floor((Date.now()-app.captureStart)/1000))
+    }
+
+    // Idle means no interaction with the controls. Speech events and timer
+    // ticks must not restart the fade. Keep pending decisions fully legible.
+    property bool faded: false
+    readonly property bool canFade: prefs.fadeIdle && shown && ready && !expanded
+        && !settingsWindow.visible && !issue && (idle || recording)
+    function wakeToolbar() {
+        faded=false
+        inactivity.stop()
+        if (canFade) inactivity.restart()
+    }
+    onCanFadeChanged: wakeToolbar()
+    onLocationChanged: wakeToolbar()
+    onRecordingChanged: {
+        if (recording) captureStart=Date.now()
+        elapsed=0
+        wakeToolbar()
+    }
+    Timer {
+        id: inactivity
+        interval: Math.max(1, Math.min(30,app.prefs.fadeDelay))*1000
+        onTriggered: if (app.canFade) app.faded=true
+    }
+    component Activity: Item {
+        anchors.fill: parent
+        HoverHandler {
+            onHoveredChanged: app.wakeToolbar()
+            onPointChanged: app.wakeToolbar()
+        }
+        TapHandler {
+            gesturePolicy: TapHandler.DragThreshold
+            onPressedChanged: app.wakeToolbar()
+        }
     }
 
     function send(action, settings) {
@@ -158,8 +189,11 @@ ShellRoot {
         function metrics(): string {
             return JSON.stringify({phase:app.phase, shown:app.shown, settings:settingsWindow.visible,
                 location:app.location, marker:marker.bounds, sent:app.session.sent.length,
-                canSubmit:submitKey.enabled, submitX:submitKey.mapToItem(null,22,22).x, submitY:submitKey.mapToItem(null,22,22).y,
-                seconds:app.elapsed, timer:clockLabel.visible, focusBadge:focusBadge.visible ? focusBadge.text : "", previewMode:app.prefs.preview,
+                toolbarOpacity:bar.opacity, fadeIdle:app.prefs.fadeIdle, fadeDelay:app.prefs.fadeDelay,
+                transparency:app.prefs.transparency, canSubmit:submitKey.enabled, submitX:submitKey.mapToItem(null,22,22).x, submitY:submitKey.mapToItem(null,22,22).y,
+                seconds:app.elapsed, timer:clockLabel.visible, canReturn:returnKey.enabled, targetInk:String(returnKey.tint),
+                returnX:returnKey.mapToItem(null,22,22).x, returnY:returnKey.mapToItem(null,22,22).y,
+                previewMode:app.prefs.preview,
                 hideX:hidePreview.mapToItem(null,22,22).x, hideY:hidePreview.mapToItem(null,22,22).y,
                 queued:app.session.pending.length, partial:app.session.partial.length,
                 language:app.prefs.language, dock:app.prefs.dock, expanded:app.expanded, preview:transcript.visible, panelWidth:panel.width, panelHeight:panel.height, barWidth:bar.width, bodySize:look.body})
@@ -228,6 +262,7 @@ ShellRoot {
         id: key
         required property string label
         required property string symbol
+        property color tint: primary ? look.accent : look.fg
         theme: look
         text: ""
         tooltipText: app.expanded ? "" : label
@@ -249,7 +284,7 @@ ShellRoot {
                 NumberAnimation { from: 0.42; to: 1; duration: 620; easing.type: Easing.InOutSine }
                 onRunningChanged: if (!running) actionGlyph.opacity=1
             }
-            ink: key.primary ? look.accent : look.fg
+            ink: key.tint
             rotation: key.symbol === "more" && app.expanded === panel.anchors.left ? 180 : 0
         }
         Label {
@@ -260,7 +295,7 @@ ShellRoot {
             anchors.rightMargin: panel.pad
             anchors.verticalCenter: parent.verticalCenter
             text: key.label
-            color: key.primary ? look.accent : look.fg
+            color: key.tint
             wrapMode: Text.NoWrap
             elide: Text.ElideRight
         }
@@ -308,6 +343,13 @@ ShellRoot {
         }
         Surface {
             id: bar
+            opacity: app.faded ? 1-Math.min(90,app.prefs.transparency)/100 : 1
+            layer.enabled: opacity<1
+            Behavior on opacity {
+                enabled: !look.reducedMotion
+                NumberAnimation { duration: app.faded ? 550 : 70; easing.type: Easing.InOutQuad }
+            }
+            Activity {}
             x: panel.anchors.left ? 0 : panel.width-width
             y: (panel.anchors.top ? 0 : panel.height-height)+panel.offset
             width: panel.rail
@@ -315,6 +357,7 @@ ShellRoot {
             height: Math.min(panel.height, implicitHeight)
             Flickable {
                 id: actions
+                onMovementStarted: app.wakeToolbar()
                 anchors.fill: parent
                 anchors.leftMargin: panel.pad+bar.borderLeft
                 anchors.rightMargin: panel.pad+bar.borderRight
@@ -327,17 +370,6 @@ ShellRoot {
                     id: controls
                     width: actions.width
                     spacing: Math.ceil(look.gap / 3)
-                    Label {
-                        id: focusBadge
-                        visible: !!app.target && !app.idle && app.away
-                        width: parent.width
-                        horizontalAlignment: Text.AlignHCenter
-                        text: app.focusLabel
-                        color: app.closed ? look.error : app.away ? look.warn : look.accent
-                        font.pixelSize: look.small
-                        font.bold: true
-                        Accessible.name: "Destination " + text
-                    }
                     Label {
                         id: clockLabel
                         visible: app.recording
@@ -404,10 +436,13 @@ ShellRoot {
                         }
                     }
                     Key {
-                        visible: app.away && !app.closed && !app.idle
+                        id: returnKey
                         symbol: "target"
-                        label: "Go to"
-                        onClicked: app.send("go-to")
+                        enabled: app.canReturn
+                        opacity: app.focused || enabled ? 1 : 0.45
+                        tint: enabled ? look.warn : app.focused ? look.success : look.fg
+                        label: enabled ? "Go to" : app.focused ? "Focused" : "No target"
+                        onClicked: if (enabled) app.send("go-to")
                     }
                     Key {
                         symbol: "more"
@@ -429,6 +464,7 @@ ShellRoot {
         }
         Surface {
             id: card
+            Activity {}
             visible: panel.details
             property real reveal: panel.details ? 1 : 0
             Behavior on reveal {
@@ -470,8 +506,7 @@ ShellRoot {
                         elide: Text.ElideMiddle
                         wrapMode: Text.NoWrap
                         maximumLineCount: 1
-                        text: app.target ? (app.target.app || "Window")+" · WS "+(app.target.workspace || "–")+" · "+
-                            (app.closed ? "Unavailable" : app.away ? "Away" : "Focused") : app.candidateName
+                        text: app.target && !app.idle ? (app.target.app || "Window")+" · WS "+(app.target.workspace || "–") : app.candidateName
                     }
                     Label {
                         visible: !!app.issue
@@ -502,7 +537,7 @@ ShellRoot {
                             function alignLatest() {
                                 if (followLatest && !moving) contentY=Math.max(0,contentHeight-height)
                             }
-                            onMovementStarted: followLatest=false
+                            onMovementStarted: { followLatest=false; app.wakeToolbar() }
                             onMovementEnded: {
                                 followLatest=atYEnd || contentY+height>=contentHeight-2
                                 alignLatest()

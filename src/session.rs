@@ -47,6 +47,9 @@ pub struct Settings {
     pub preview: Preview,
     pub dock: Dock,
     pub swipe: bool,
+    pub fade_idle: bool,
+    pub transparency: u8,
+    pub fade_delay: u8,
 }
 impl Default for Settings {
     fn default() -> Self {
@@ -58,6 +61,9 @@ impl Default for Settings {
             preview: Preview::Pending,
             dock: Dock::BottomLeft,
             swipe: true,
+            fade_idle: true,
+            transparency: 70,
+            fade_delay: 2,
         }
     }
 }
@@ -203,6 +209,16 @@ impl Session {
 mod tests {
     use super::*;
     use Recognition::*;
+    #[test]
+    fn old_preferences_get_idle_defaults() {
+        let settings: Settings =
+            serde_json::from_str(r#"{"preview":"off","language":"uk"}"#).unwrap();
+        assert!(settings.fade_idle);
+        assert_eq!((settings.transparency, settings.fade_delay), (70, 2));
+        assert_eq!(settings.language.code(), "uk");
+        assert!(matches!(settings.preview, Preview::Off));
+    }
+
     #[test]
     fn provisional_and_flush() {
         let mut s = Session::new(1, true);
