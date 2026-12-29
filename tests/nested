@@ -192,8 +192,8 @@ if grep 'Invalid exit frame' "$work/app.log"; then exit 1; fi
 ipc openPanel
 wait_for '.shown and .panelWidth<80 and .panelHeight>220 and .panelHeight<290 and (.canReturn|not)'
 ipc metrics
-wait_for '.fadeIdle and (.waveform|not) and .toolbarOpacity<0.95 and .toolbarOpacity>0.65'
-wait_for '.fadeIdle and .toolbarOpacity<0.31 and .toolbarOpacity>0.29'
+wait_for '.fadeIdle and (.waveform|not) and .toolbarOpacity<0.31 and .toolbarOpacity>0.29'
+grep -q 'Checked idle fade' "$work/app.log"
 if [[ -n ${HD_INSPECT:-} ]]; then grim "$work/idle.png"; fi
 read -r x y barHeight < <(hyprctl -j layers | jq -r '..|objects|select(.namespace=="hyprdikta-widget")|[.x,.y,.h]|@tsv')
 touch_at at "$((x+30))" "$((y+124))"
@@ -219,6 +219,36 @@ for i in {1..50}; do if [[ $(ipc status 2>/dev/null) == idle ]]; then break; fi;
 ipc activate
 wait_for '.phase=="idle" and .shown and .language=="uk" and .dock=="top-right"'
 echo "Open-only activation and saved preferences passed with the same service."
+# Use the current foreground terminal with the sample language. This is the
+# private reader only. More and Less must never issue delivery requests.
+kill "$ui"
+wait "$ui" || :
+unset ui
+echo '{"language":"en","preview":"rolling"}' > "$XDG_CONFIG_HOME/hyprdikta/settings.json"
+qs -p "$panel" >>"$work/app.log" 2>&1 &
+ui=$!
+for i in {1..50}; do if [[ $(ipc status 2>/dev/null) == idle ]]; then break; fi; sleep .1; done
+hyprctl dispatch "hl.dsp.focus({ window = \"pid:$term\" })"
+before=$(wc -c < "$work/typed")
+ipc activate
+wait_for '.phase=="recording" and .rolling and .partial>0 and .lineSize<.bodySize and .timer and .waveform'
+toggle_more() {
+    local x y dx dy
+    read -r x y < <(hyprctl -j layers | jq -r '..|objects|select(.namespace=="hyprdikta-widget")|[.x,.y]|@tsv')
+    read -r dx dy < <(ipc metrics | jq -r '[(.moreX|round),(.moreY|round)]|@tsv')
+    touch_at at "$((x+dx))" "$((y+dy))"
+}
+sleep .25
+if [[ -n ${HD_INSPECT:-} ]]; then grim "$work/rolling.png"; fi
+toggle_more
+wait_for '.expanded and .rolling and .lineSize==.bodySize and .timer and .waveform and .sent==27'
+if [[ -n ${HD_INSPECT:-} ]]; then grim "$work/more.png"; fi
+toggle_more
+wait_for '(.expanded|not) and .rolling and .sent==27 and .lineSize<.bodySize'
+[[ $(wc -c < "$work/typed") == "$((before+27))" && ! -s $work/other ]]
+ipc cancel
+wait_for '.phase=="idle" and (.rolling|not)'
+echo "Rolling preview followed provisional and delivered speech through More and Less."
 scripts/hotkey remove
 hyprctl -j binds | jq -e 'all(.[]; .description!="Dictate with HyprDikta")'
 if grep -E 'ReferenceError|TypeError|Binding loop|Failed to load' "$work/app.log"; then exit 1; fi

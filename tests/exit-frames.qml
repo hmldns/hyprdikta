@@ -4,7 +4,12 @@
         property int railWidth: 0
         property int layerWidth: 0
         property int layerHeight: 0
+        property bool sawFade: false
         onTriggered: {
+            if (!sawFade && app.idle && app.shown && app.faded && bar.opacity<0.95 && bar.opacity>0.35) {
+                sawFade=true
+                console.log("Checked idle fade")
+            }
             if (app.recording && app.prefs.preview==="off" && panel.progress===1 && !app.expanded) {
                 railWidth=bar.width
                 layerWidth=panel.implicitWidth
