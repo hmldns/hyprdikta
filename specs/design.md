@@ -53,6 +53,8 @@ The installed popup background is opaque. For the requested translucent widget, 
 
 **Motion.** Slide in from the docked edge over 180 ms and out over 140 ms. Keep the layer dimensions steady between captions during recording. Animate the side card independently and pass input through empty space. Disable slide and pulse with reduced motion. Pause automatic scrolling during manual scrollback and resume at the bottom.
 
+**Closing.** Keep the last visible toolbar, card and layer dimensions during finalization and exit. A compact Stop must never summon a temporary status card. Move and fade the surfaces together, release input on dismissal and clear the view once hidden. Expose waiting, review or error states immediately if delivery needs attention. Honor reduced motion.
+
 **Idle transparency.** Fade the compact toolbar after two seconds of inactivity, including during recording. Default to 70% transparency. Let Settings disable fading, choose a 1–30 second delay and adjust transparency between 0 and 90%. Use a 550 ms fade and a 70 ms restore on touch, pointer motion or target change. Skip animation under reduced motion. Speech and clock updates leave the timer alone. Keep Settings, expanded details, review, errors, waiting states, preview and the microphone marker independent of fading.
 
 **Details.** Expand toward the screen interior with the docked edge fixed. Target a total width of `Style.space(520)` (607 here), clamped to available space. On narrow screens use the same surface with a scrollable detail area and pinned actions. Show the error, cause and recovery action. Separate provisional, queued, sent and confirmed text. Off requires an explicit reveal. Expanding cannot change delivery or focus.

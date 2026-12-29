@@ -31,8 +31,6 @@ ShellRoot {
     readonly property string issue: problem || session.error || snapshot?.notice || ""
     readonly property bool showWords: prefs.preview !== "off" || revealed
     readonly property bool full: expanded || prefs.preview === "full"
-    readonly property bool hasText: showWords && !!(session.pending || session.partial || (full && session.sent))
-    readonly property bool reviewing: phase==="review" || phase==="error"
     readonly property bool canReturn: !idle && !!target && location==="away"
     readonly property bool focused: idle ? !!candidate?.address : !!target && location==="here"
     readonly property string status: {
@@ -63,15 +61,15 @@ ShellRoot {
     readonly property bool canFade: prefs.fadeIdle && shown && ready && !expanded
         && !settingsWindow.visible && !issue && (idle || recording)
     function wakeToolbar() {
-        faded=false
         inactivity.stop()
+        if (!shown || panel.outgoing) return
+        faded=false
         if (canFade) inactivity.restart()
     }
     onCanFadeChanged: wakeToolbar()
     onLocationChanged: wakeToolbar()
     onRecordingChanged: {
-        if (recording) captureStart=Date.now()
-        elapsed=0
+        if (recording) { captureStart=Date.now(); elapsed=0 }
         wakeToolbar()
     }
     Timer {
@@ -112,6 +110,10 @@ ShellRoot {
         copied=false
         problem=""
     }
+    onShownChanged: if (shown) {
+        panel.outgoing=null
+        wakeToolbar()
+    }
     function start() {
         if (!ready || !idle || settingsWindow.visible) return
         clearView()
@@ -126,7 +128,7 @@ ShellRoot {
         else shown=true
     }
     function dismiss() {
-        clearView()
+        panel.freeze()
         if (ready) send("cancel")
         shown=false
     }
@@ -134,13 +136,20 @@ ShellRoot {
         const next=JSON.parse(line)
         if (next.version!==1 || (snapshot && next.sequence<=snapshot.sequence)) return
         const prev=phase
+        // Keep the service state current while the last visible layout slides out.
+        if (next.session.phase==="finishing" || next.session.phase==="sent")
+            panel.freeze()
+        else if (shown && next.session.phase!=="idle")
+            panel.outgoing=null
         snapshot=next
         if (next.request>=serial) prefs=next.settings
         if (prev!==phase) {
             if (phase==="sent") {
-                clearView()
                 shown=prefs.keepOpen
-                if (!shown) send("cancel")
+                if (shown) {
+                    panel.outgoing=null
+                    clearView()
+                } else send("cancel")
             } else if (!idle) shown=true
         }
     }
@@ -154,6 +163,7 @@ ShellRoot {
                 app.problem="Service disconnected. Check the destination before starting again."
                 app.shown=true
             }
+            panel.outgoing=null
             app.snapshot=null
             app.serial=0
         }
@@ -302,6 +312,26 @@ ShellRoot {
     }
     PanelWindow {
         id: panel
+        // Finish/cancel can reset the service before the exit animation ends.
+        // Preserve only the presentation. Input and delivery use live state.
+        property var outgoing: null
+        readonly property var view: outgoing?.session ?? app.session
+        onOutgoingChanged: if (!outgoing && app.shown) app.wakeToolbar()
+        // The layer may be remapped before Qt polishes the new set of rows.
+        readonly property string layoutPhase: view.phase
+        onLayoutPhaseChanged: Qt.callLater(() => controls.forceLayout())
+        readonly property bool atRest: layoutPhase==="idle" || layoutPhase==="sent"
+        readonly property bool capturing: view.phase==="recording"
+        readonly property bool reviewing: view.phase==="review" || view.phase==="error"
+        readonly property bool hasText: app.showWords && !!(view.pending || view.partial || (app.full && view.sent))
+        function freeze() {
+            if (app.shown && !outgoing)
+                outgoing={session:app.session, width:implicitWidth, height:implicitHeight}
+        }
+        onVisibleChanged: if (!visible && !app.shown) {
+            outgoing=null
+            app.clearView()
+        }
         // Animate both surfaces together. Do not restart the slide for a new word.
         property real progress: app.shown ? 1 : 0
         Behavior on progress {
@@ -315,15 +345,15 @@ ShellRoot {
         readonly property real offset: (anchors.top ? -1 : 1)*(1-progress)*height
         readonly property int hit: Math.max(44, look.body * 3)
         readonly property int pad: Math.ceil(look.pad / 3)
-        readonly property bool details: app.expanded || app.hasText || !!app.issue || !app.ready
-            || app.busy || app.copied || (settingsWindow.visible && app.idle)
+        readonly property bool details: app.expanded || panel.hasText || !!app.issue || !app.ready
+            || app.phase==="starting" || app.copied || (settingsWindow.visible && panel.atRest)
         // A layer resize can trigger an animation of the entire window. Hold
         // its footprint between commits, leaving the empty area click-through.
-        readonly property bool reservePreview: details || app.recording || app.busy
+        readonly property bool reservePreview: details || panel.capturing || app.busy
         readonly property int rail: (app.expanded ? hit+look.body*11 : hit) + 2*pad + bar.borderLeft + bar.borderRight
         readonly property int room: screen.width-2*look.margin
-        implicitWidth: Math.min(room, app.expanded ? look.wide : rail + (reservePreview ? look.gap+look.body*16 : 0))
-        implicitHeight: Math.min(screen.height-48, Math.max(bar.implicitHeight, details ? card.implicitHeight : 0))
+        implicitWidth: outgoing?.width ?? Math.min(room, app.expanded ? look.wide : rail + (reservePreview ? look.gap+look.body*16 : 0))
+        implicitHeight: outgoing?.height ?? Math.min(screen.height-48, Math.max(bar.implicitHeight, details ? card.implicitHeight : 0))
         anchors {
             left: app.prefs.dock.endsWith("left")
             right: !app.prefs.dock.endsWith("left")
@@ -343,9 +373,10 @@ ShellRoot {
         }
         Surface {
             id: bar
-            opacity: app.faded ? 1-Math.min(90,app.prefs.transparency)/100 : 1
+            property real idleOpacity: app.faded ? 1-Math.min(90,app.prefs.transparency)/100 : 1
+            opacity: idleOpacity*(app.shown ? 1 : panel.progress)
             layer.enabled: opacity<1
-            Behavior on opacity {
+            Behavior on idleOpacity {
                 enabled: !look.reducedMotion
                 NumberAnimation { duration: app.faded ? 550 : 70; easing.type: Easing.InOutQuad }
             }
@@ -372,7 +403,7 @@ ShellRoot {
                     spacing: Math.ceil(look.gap / 3)
                     Label {
                         id: clockLabel
-                        visible: app.recording
+                        visible: panel.capturing
                         width: parent.width
                         horizontalAlignment: Text.AlignHCenter
                         text: String(Math.floor(app.elapsed/60)).padStart(2,"0")+":"+String(app.elapsed%60).padStart(2,"0")
@@ -383,7 +414,7 @@ ShellRoot {
                         Accessible.name: "Recording time "+text
                     }
                     Key {
-                        visible: app.idle
+                        visible: panel.atRest
                         primary:true
                         enabled: app.ready && !settingsWindow.visible
                         symbol: "mic"
@@ -391,43 +422,44 @@ ShellRoot {
                         onClicked: app.start()
                     }
                     Key {
-                        visible: app.recording
+                        visible: panel.capturing
+                        enabled: app.recording
                         symbol: "stop"
-                        label: app.session.armed ? "Stop & insert" : "Stop"
+                        label: panel.view.armed ? "Stop & insert" : "Stop"
                         primary:true
                         onClicked: app.send("stop")
                     }
                     Key {
                         id: submitKey
-                        visible: app.recording && app.session.armed
-                        enabled: visible && !app.away && !settingsWindow.visible && !!app.target?.terminal
+                        visible: panel.capturing && panel.view.armed
+                        enabled: visible && app.recording && !app.away && !settingsWindow.visible && !!app.target?.terminal
                             && app.candidate?.address === "0x"+app.target.address
                         symbol: "submit"
                         label: "Stop & Enter"
                         onClicked: if (enabled) app.send("stop-enter")
                     }
                     Key {
-                        visible: app.phase==="waiting"
+                        visible: panel.view.phase==="waiting"
                         symbol: "review"
                         label: "Review instead"
                         onClicked: app.send("review")
                     }
                     Key {
-                        visible: app.phase==="review"
+                        visible: panel.view.phase==="review"
                         enabled: !app.away && app.showWords
                         primary:true
                         symbol: "insert"
-                        label: app.session.sent ? "Insert remaining" : "Insert"
+                        label: panel.view.sent ? "Insert remaining" : "Insert"
                         onClicked: app.send("insert")
                     }
                     Key {
-                        visible: !app.showWords && app.reviewing && !!(app.session.pending || app.session.partial)
+                        visible: !app.showWords && panel.reviewing && !!(panel.view.pending || panel.view.partial)
                         symbol: "reveal"
                         label: "Reveal"
                         onClicked: app.revealed=true
                     }
                     Key {
-                        visible: (app.phase==="error" || app.phase==="review") && app.showWords && !!(app.session.pending || app.session.partial)
+                        visible: panel.reviewing && app.showWords && !!(panel.view.pending || panel.view.partial)
                         symbol: "copy"
                         label: "Copy"
                         onClicked: {
@@ -456,7 +488,7 @@ ShellRoot {
                     }
                     Key {
                         symbol: "close"
-                        label: app.idle ? "Close" : app.recording || app.busy ? "Cancel" : "Discard"
+                        label: panel.atRest ? "Close" : panel.capturing || app.busy ? "Cancel" : "Discard"
                         onClicked: app.dismiss()
                     }
                 }
@@ -471,7 +503,7 @@ ShellRoot {
                 enabled: !look.reducedMotion
                 NumberAnimation { duration: 120; easing.type: Easing.OutCubic }
             }
-            opacity: reveal
+            opacity: reveal*(app.shown ? 1 : panel.progress)
             x: panel.anchors.left ? bar.width+look.gap*reveal : look.gap*(1-reveal)
             y: (panel.anchors.top ? 0 : panel.height-height)+panel.offset
             width: Math.max(0, panel.width-bar.width-look.gap)
@@ -492,21 +524,21 @@ ShellRoot {
                     width: page.width
                     spacing: app.expanded ? look.gap : panel.pad
                     Label {
-                        visible: app.expanded || app.busy || !app.ready || (settingsWindow.visible && app.idle)
+                        visible: app.expanded || app.phase==="starting" || !app.ready || (settingsWindow.visible && panel.atRest)
                         width: parent.width
-                        color: app.issue ? look.error : app.held && !app.idle ? look.warn : look.accent
+                        color: app.issue ? look.error : app.held && !panel.atRest ? look.warn : look.accent
                         font.pixelSize: look.small
-                        text: settingsWindow.visible && app.idle ? "Close Settings to record"
+                        text: settingsWindow.visible && panel.atRest ? "Close Settings to record"
                             : app.status + (app.expanded ? " · "+app.prefs.language.toUpperCase() : "")
                     }
                     Label {
-                        visible: app.expanded && (!!app.target || app.idle)
+                        visible: app.expanded && (!!app.target || panel.atRest)
                         width: parent.width
                         font.pixelSize: app.expanded ? look.body : look.small
                         elide: Text.ElideMiddle
                         wrapMode: Text.NoWrap
                         maximumLineCount: 1
-                        text: app.target && !app.idle ? (app.target.app || "Window")+" · WS "+(app.target.workspace || "–") : app.candidateName
+                        text: app.target && !panel.atRest ? (app.target.app || "Window")+" · WS "+(app.target.workspace || "–") : app.candidateName
                     }
                     Label {
                         visible: !!app.issue
@@ -515,17 +547,17 @@ ShellRoot {
                         text: app.expanded ? app.issue : app.issue.split(".")[0]+"."
                     }
                     Label {
-                        visible: app.expanded && app.recording && !app.session.partial && !app.session.pending && app.showWords
-                        text: app.session.sent ? "Sent · Listening…" : "Listening…"
+                        visible: app.expanded && panel.capturing && !panel.view.partial && !panel.view.pending && app.showWords
+                        text: panel.view.sent ? "Sent · Listening…" : "Listening…"
                         color: look.accent
                     }
                     Item {
-                        visible: app.hasText
+                        visible: panel.hasText
                         width: parent.width
                         height: Math.max(hidePreview.height,transcript.height)
                         Flickable {
                             id: transcript
-                            visible: app.hasText
+                            visible: panel.hasText
                             width: Math.max(0,parent.width-hidePreview.width)
                             anchors.verticalCenter: parent.verticalCenter
                             height: Math.min(words.implicitHeight, app.expanded ? Math.round(panel.screen.height*0.32) : Math.ceil(look.body*3.2))
@@ -553,20 +585,20 @@ ShellRoot {
                                 width: transcript.width
                                 Label {
                                     width:parent.width
-                                    visible: app.full && !!app.session.sent
-                                    text:"Sent  "+app.session.sent
+                                    visible: app.full && !!panel.view.sent
+                                    text:"Sent  "+panel.view.sent
                                     opacity:.68
                                 }
                                 Label {
                                     width:parent.width
-                                    visible: !!app.session.pending
-                                    text:(app.full ? (app.session.uncertain ? "Check  " : "Pending  ") : "")+app.session.pending
-                                    color: app.full || app.session.uncertain ? look.warn : look.fg
+                                    visible: !!panel.view.pending
+                                    text:(app.full ? (panel.view.uncertain ? "Check  " : "Pending  ") : "")+panel.view.pending
+                                    color: app.full || panel.view.uncertain ? look.warn : look.fg
                                 }
                                 Label {
                                     width:parent.width
-                                    visible: !!app.session.partial
-                                    text:app.session.partial
+                                    visible: !!panel.view.partial
+                                    text:panel.view.partial
                                     font.italic: app.full
                                 }
                             }
@@ -593,11 +625,11 @@ ShellRoot {
                         }
                     }
                     Label {
-                        visible: app.copied || (app.expanded && !app.showWords && !!app.session.pending)
+                        visible: app.copied || (app.expanded && !app.showWords && !!panel.view.pending)
                         text:app.copied ? "Copied to clipboard" : "Text pending · Preview off"
                     }
                     Label {
-                        visible: (app.phase==="error" || app.phase==="review") && app.showWords && !!(app.session.pending || app.session.partial)
+                        visible: panel.reviewing && app.showWords && !!(panel.view.pending || panel.view.partial)
                         width: parent.width
                         text: "Copy replaces the clipboard."
                         opacity: 0.75

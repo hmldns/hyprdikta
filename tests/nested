@@ -47,6 +47,10 @@ target/release/hyprdikta spikes/tinyasr/assets >"$work/engine.log" 2>&1 &
 engine=$!
 panel="$work/ui"
 scripts/prepare-ui "$panel"
+# Exercise animated exit inside the otherwise animation-free test desktop.
+# Check the layout requested on each frame, even if Wayland resizes later.
+sed -i 's/O.Style.reduceMotion/false/;s/readonly property bool reducedMotion: true/readonly property bool reducedMotion: false/' "$panel/Look.qml"
+sed -i '/id: panel$/r tests/exit-frames.qml' "$panel/shell.qml"
 # The nested compositor has a virtual pointer but no touch device. Route its
 # synthetic press through the same MultiPointTouchArea in this test copy only.
 sed -i 's/mouseEnabled: false/mouseEnabled: true/' "$panel/shell.qml"
@@ -128,7 +132,7 @@ wait_for '.location=="away" and .queued>0'
 ipc activate
 wait_for '.phase=="waiting" and .marker=="" and .shown and (.timer|not)'
 [[ ! -s $work/other && $(wc -c < "$work/typed") == 27 ]]
-wait_for '.canReturn and .returnY<.panelHeight'
+wait_for '.canReturn and .returnY<.panelHeight and .toolbarOpacity>0.99'
 sleep .2
 ipc metrics
 read -r x y < <(hyprctl -j layers | jq -r '..|objects|select(.namespace=="hyprdikta-widget")|[.x,.y]|@tsv')
@@ -146,7 +150,7 @@ wait_for '.phase=="recording"'
 hyprctl dispatch "hl.dsp.focus({ window = \"pid:$other\" })"
 wait_for '.location=="away" and .queued>0'
 # The small preview cross must change only visibility, even while away.
-wait_for '.canReturn and .preview and .previewMode=="pending" and .hideY<.panelHeight'
+wait_for '.canReturn and .preview and .previewMode=="pending" and .hideY<.panelHeight-20'
 sleep .2
 if [[ -n ${HD_INSPECT:-} ]]; then grim "$work/away.png"; fi
 read -r x y < <(hyprctl -j layers | jq -r '..|objects|select(.namespace=="hyprdikta-widget")|[.x,.y]|@tsv')
@@ -174,6 +178,15 @@ wait_for '.location=="here" and .phase=="review"'
 [[ $(wc -c < "$work/typed") == "$before" && ! -s $work/other ]]
 ipc cancel
 wait_for '.phase=="idle" and (.shown|not)'
+sleep .3
+# A clean Stop with preview disabled must not open a finishing card.
+ipc activate
+wait_for '.phase=="recording" and .previewMode=="off" and .seconds>=1'
+ipc stop
+wait_for '.phase=="idle" and (.shown|not)'
+sleep .3
+grep -q 'Checked compact exit' "$work/app.log"
+if grep 'Invalid exit frame' "$work/app.log"; then exit 1; fi
 ipc openPanel
 wait_for '.shown and .panelWidth<80 and .panelHeight>220 and .panelHeight<290 and (.canReturn|not)'
 ipc metrics
