@@ -26,6 +26,7 @@ enum Action {
     Start,
     Stop,
     StopOnly,
+    StopEnter,
     Review,
     Cancel,
     Insert,
@@ -127,6 +128,7 @@ struct Controller {
     worker: SyncSender<audio::Request>,
     events: Option<Receiver<session::Recognition>>,
     preferences: PathBuf,
+    enter: Option<target::EnterGuard>,
 }
 impl Drop for Controller {
     fn drop(&mut self) {
@@ -181,8 +183,30 @@ impl Controller {
                     s.fail("The recognizer is unavailable. Cancel and retry.")
                 }
             }
-            Action::Stop | Action::StopOnly => s.stop(matches!(cmd.action, Action::Stop)),
+            Action::StopEnter
+                if s.phase == Phase::Recording && s.armed && state.location == Location::Here =>
+            {
+                let Some(t) = state.target.as_ref().filter(|t| t.terminal) else {
+                    return;
+                };
+                let guard = target::EnterGuard::watch();
+                state.location = t.location();
+                if state.location != Location::Here {
+                    return;
+                }
+                // Hold the final suffix until recognition has finished successfully.
+                s.stop(false);
+                self.enter = guard;
+                if self.enter.is_none() {
+                    s.fail("Cannot verify focus. Enter was skipped. Check the original prompt.");
+                }
+            }
+            Action::Stop | Action::StopOnly => {
+                self.enter = None;
+                s.stop(matches!(cmd.action, Action::Stop))
+            }
             Action::Cancel => {
+                self.enter = None;
                 s.control.cancel();
                 self.events = None;
                 *s = Session {
@@ -209,6 +233,34 @@ impl Controller {
             _ => (),
         }
     }
+    fn finish_enter(&mut self) {
+        let Some(guard) = self.enter.take() else {
+            return;
+        };
+        let state = &mut self.state;
+        let s = &state.session;
+        if !matches!(s.phase, Phase::Sent | Phase::Review) || s.uncertain {
+            return;
+        }
+        if s.pending.trim().is_empty() && s.sent.trim().is_empty() {
+            state.session.fail("No words to submit. Enter was skipped.");
+            return;
+        }
+        state.refresh(true);
+        if state.session.phase != Phase::Sent || !state.session.pending.is_empty() {
+            if state.session.phase == Phase::Review {
+                state.session.error =
+                    "Focus changed. Review remaining words. Enter was skipped.".into();
+            }
+            return;
+        }
+        if let Some(t) = &state.target {
+            if let Err(reason) = guard.submit(t) {
+                state.session.fail(reason)
+            }
+        }
+    }
+
     fn run(&mut self, mut stream: UnixStream) -> io::Result<()> {
         stream.set_write_timeout(Some(Duration::from_secs(2)))?;
         let commands = commands(stream.try_clone()?);
@@ -237,9 +289,10 @@ impl Controller {
                         let s = &mut self.state.session;
                         s.event(event);
                         if !s.capturing() {
-                            self.events = None
+                            self.events = None;
+                            self.finish_enter();
                         }
-                        if s.ready_to_send() {
+                        if self.state.session.ready_to_send() {
                             self.state.refresh(false);
                             checked = Instant::now()
                         }
@@ -252,6 +305,7 @@ impl Controller {
                                 .fail("Recognizer stopped. Check the audio service.")
                         }
                         self.events = None;
+                        self.enter = None;
                         self.state.snapshot(&mut stream)?;
                     }
                     _ => (),
@@ -319,6 +373,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             worker: worker.clone(),
             events: None,
             preferences: preferences.clone(),
+            enter: None,
         };
         let _ = controller.run(stream);
     }

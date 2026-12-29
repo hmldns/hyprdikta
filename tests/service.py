@@ -136,6 +136,9 @@ with tempfile.TemporaryDirectory(prefix="hd-test.", dir="/tmp") as work:
         until(lambda: session["pending"])
         print("first commit ms", round((time.monotonic() - t) * 1000), flush=True)
         assert session["phase"] == "recording" and not session["armed"]
+        send("stop-enter")
+        until(lambda: state["request"] == generation)
+        assert session["phase"] == "recording" and not (tmp / "typed").exists()
         if args.long:
             client.settimeout(75)
             until(lambda: session["pending"].count("fellow Americans") >= 2, 80)

@@ -152,6 +152,59 @@ impl Target {
     }
 }
 
+// Track even a brief switch away and back while TinyASR finishes.
+// This guard is consumed once, never carried into queued delivery.
+pub struct EnterGuard(std::os::unix::net::UnixStream);
+
+impl EnterGuard {
+    pub fn watch() -> Option<Self> {
+        let dir = std::path::PathBuf::from(std::env::var_os("XDG_RUNTIME_DIR")?)
+            .join("hypr")
+            .join(std::env::var_os("HYPRLAND_INSTANCE_SIGNATURE")?);
+        let socket = std::os::unix::net::UnixStream::connect(dir.join(".socket2.sock")).ok()?;
+        socket.set_nonblocking(true).ok()?;
+        Some(Self(socket))
+    }
+
+    fn unchanged(&mut self) -> bool {
+        use std::io::{ErrorKind, Read};
+        let mut events = Vec::new();
+        let result = Read::by_ref(&mut self.0)
+            .take(65536)
+            .read_to_end(&mut events);
+        matches!(result, Err(e) if e.kind()==ErrorKind::WouldBlock)
+            && (events.is_empty() || events.ends_with(b"\n"))
+            && !events.split(|&c| c == b'\n').any(|line| {
+                [
+                    b"activewindow>>".as_slice(),
+                    b"activewindowv2>>",
+                    b"workspace>>",
+                    b"workspacev2>>",
+                    b"focusedmon>>",
+                    b"activespecial>>",
+                ]
+                .iter()
+                .any(|key| line.starts_with(key))
+            })
+    }
+
+    pub fn submit(mut self, target: &Target) -> Result<(), &'static str> {
+        if !target.terminal || target.location() != Location::Here || !self.unchanged() {
+            return Err("Focus changed. Enter was skipped. Check the original prompt.");
+        }
+        Command::new("timeout")
+            .args(["-k", "1", "2", "wtype", "-k", "Return"])
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .status()
+            .ok()
+            .filter(|s| s.success())
+            .map(|_| ())
+            .ok_or("Enter could not be confirmed. Check the prompt before submitting again.")
+    }
+}
+
 pub fn printable(text: &str) -> bool {
     !text.is_empty()
         && !text
@@ -193,6 +246,22 @@ mod tests {
         assert!(Target::parse(&a).is_none());
         assert!(blocked(&json!({"class":"pinentry-qt"})));
     }
+    #[test]
+    fn enter_guard_rejects_focus_round_trip_and_socket_loss() {
+        let (listener, mut events) = std::os::unix::net::UnixStream::pair().unwrap();
+        listener.set_nonblocking(true).unwrap();
+        let mut guard = EnterGuard(listener);
+        assert!(guard.unchanged());
+        events.write_all(b"windowtitle>>123\n").unwrap();
+        assert!(guard.unchanged());
+        events
+            .write_all(b"activewindowv2>>456\nactivewindowv2>>123\n")
+            .unwrap();
+        assert!(!guard.unchanged());
+        drop(events);
+        assert!(!guard.unchanged());
+    }
+
     #[test]
     fn never_submit() {
         assert!(printable(" café Привіт"));
