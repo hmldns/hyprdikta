@@ -10,6 +10,7 @@ work=$(mktemp -d /tmp/hd-test.XXXXXXXX)
 cleanup() {
     for pid in ${other:-} ${engine:-} ${editor:-} ${ui:-} ${term:-} ${wm:-}; do kill "$pid" 2>/dev/null || :; done
     wait 2>/dev/null || :
+    rm -f -- "$work/typed" "$work/other"
     if [[ ${ok:-0} == 1 ]]; then rm -rf -- "$work"; else echo "See $work/*.log" >&2; fi
 }
 trap cleanup EXIT
@@ -80,10 +81,12 @@ wait_for '.phase=="recording"'
 ipc cancel
 wait_for '.phase=="idle"'
 echo "Simulated edge swipe started the recording."
+[[ ! -s $work/typed ]] || { echo "Unexpected terminal input before dictation"; exit 1; }
 # Test the actual Hyprland global dispatcher, then the two press/stop semantics.
 hyprctl dispatch 'hl.dsp.global("hyprdikta:activate")'
 wait_for '.phase=="recording" and .preview and .partial>0 and .marker!=""'
 ipc metrics
+[[ ! -s $work/typed ]] || { echo "Unexpected terminal input before first commit"; exit 1; }
 if [[ -n ${HD_INSPECT:-} ]]; then grim "$work/recording.png"; fi
 if [[ -f "$panel/Commons/qmldir" ]]; then
     echo -e '[font]\nbase-size=12' > "$HOME/.config/omarchy/shell.toml"
