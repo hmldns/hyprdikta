@@ -2,6 +2,10 @@ import QtQuick
 import QtQuick.Controls as C
 C.Button {
     required property var theme
+    property string tooltipText: ""
+    C.ToolTip.text: tooltipText
+    C.ToolTip.visible: hovered && !!tooltipText
+    C.ToolTip.delay: 400
     property bool primary: false
     highlighted: primary
     property bool focusable: false

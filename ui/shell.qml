@@ -142,7 +142,7 @@ ShellRoot {
             return JSON.stringify({phase:app.phase, shown:app.shown, settings:settingsWindow.visible,
                 location:app.location, marker:marker.bounds, sent:app.session.sent.length,
                 queued:app.session.pending.length, partial:app.session.partial.length,
-                language:app.prefs.language, dock:app.prefs.dock, expanded:app.expanded, preview:transcript.visible, panelWidth:panel.width})
+                language:app.prefs.language, dock:app.prefs.dock, expanded:app.expanded, preview:transcript.visible, panelWidth:panel.width, panelHeight:panel.height, barWidth:bar.width, bodySize:look.body})
         }
         function stop(): void { app.send("stop") }
         function hold(): void { app.send(app.phase==="waiting" ? "review" : "stop-only") }
@@ -204,12 +204,36 @@ ShellRoot {
         font.pixelSize: look.body
         wrapMode: Text.Wrap
     }
-    component Key: ActionButton { theme: look }
+    component Key: ActionButton {
+        id: key
+        required property string label
+        required property string symbol
+        theme: look
+        text: app.expanded ? label : ""
+        tooltipText: app.expanded ? "" : label
+        Accessible.role: Accessible.Button
+        Accessible.name: label
+        Accessible.onPressAction: if (enabled) clicked()
+        width: controls.width
+        height: app.expanded ? Math.max(44, implicitHeight) : panel.hit
+        Glyph {
+            visible: !app.expanded
+            anchors.centerIn: parent
+            symbol: key.symbol
+            ink: key.primary ? look.accent : look.fg
+            rotation: key.symbol === "more" && !panel.anchors.left ? 180 : 0
+        }
+    }
     PanelWindow {
         id: panel
         visible: app.shown
-        implicitWidth: Math.min(screen.width-2*look.margin, app.expanded ? look.wide : look.narrow)
-        implicitHeight: Math.min(screen.height-48, content.implicitHeight+2*look.pad+card.borderTop+card.borderBottom)
+        readonly property int hit: Math.max(44, look.body * 3)
+        readonly property int pad: app.expanded ? look.pad : Math.ceil(look.pad / 3)
+        readonly property bool details: app.expanded || app.phase !== "idle" || !!app.issue || !app.ready || settingsWindow.visible
+        readonly property int rail: (app.expanded ? look.body*13 : hit) + 2*pad + bar.borderLeft + bar.borderRight
+        readonly property int room: screen.width-2*look.margin
+        implicitWidth: Math.min(room, app.expanded ? look.wide : rail + (details ? look.gap+look.body*16 : 0))
+        implicitHeight: Math.min(screen.height-48, Math.max(bar.implicitHeight, details ? card.implicitHeight : 0))
         anchors {
             left: app.prefs.dock.endsWith("left")
             right: !app.prefs.dock.endsWith("left")
@@ -222,75 +246,145 @@ ShellRoot {
         WlrLayershell.layer: WlrLayer.Overlay
         WlrLayershell.namespace: "hyprdikta-widget"
         color:"transparent"
+        // Leave the space above or below the transcript available to the target.
+        mask: Region {
+            Region { item: bar }
+            Region { item: panel.details ? card : null }
+        }
+        Surface {
+            id: bar
+            x: panel.anchors.left ? 0 : panel.width-width
+            y: panel.anchors.top ? 0 : panel.height-height
+            width: panel.rail
+            implicitHeight: controls.implicitHeight + 2*panel.pad + borderTop + borderBottom
+            height: Math.min(panel.height, implicitHeight)
+            Flickable {
+                id: actions
+                anchors.fill: parent
+                anchors.leftMargin: panel.pad+bar.borderLeft
+                anchors.rightMargin: panel.pad+bar.borderRight
+                anchors.topMargin: panel.pad+bar.borderTop
+                anchors.bottomMargin: panel.pad+bar.borderBottom
+                contentHeight: controls.implicitHeight
+                boundsBehavior: Flickable.StopAtBounds
+                clip: true
+                Column {
+                    id: controls
+                    width: actions.width
+                    spacing: app.expanded ? look.gap : Math.ceil(look.gap / 3)
+                    Key {
+                        visible: app.idle
+                        primary:true
+                        enabled: app.ready && !settingsWindow.visible
+                        symbol: "mic"
+                        label: "Record"
+                        onClicked: app.start()
+                    }
+                    Key {
+                        visible: app.recording
+                        symbol: "stop"
+                        label: app.session.armed ? "Stop & insert" : "Stop"
+                        primary:true
+                        onClicked: app.send("stop")
+                    }
+                    Key {
+                        visible: app.recording && app.session.armed
+                        symbol: "hold"
+                        label: "Stop only"
+                        onClicked: app.send("stop-only")
+                    }
+                    Key {
+                        visible: app.phase==="waiting"
+                        symbol: "hold"
+                        label: "Review"
+                        onClicked: app.send("review")
+                    }
+                    Key {
+                        visible: app.phase==="review"
+                        enabled: !app.away && app.showWords
+                        primary:true
+                        symbol: "insert"
+                        label: app.session.sent ? "Insert remaining" : "Insert"
+                        onClicked: app.send("insert")
+                    }
+                    Key {
+                        visible: !app.showWords && !app.idle
+                        symbol: "reveal"
+                        label: "Reveal"
+                        onClicked: app.revealed=true
+                    }
+                    Key {
+                        visible: (app.phase==="error" || app.phase==="review") && app.showWords && !!(app.session.pending || app.session.partial)
+                        symbol: "copy"
+                        label: "Copy"
+                        onClicked: {
+                            Quickshell.clipboardText=app.session.pending+app.session.partial
+                            app.copied=true
+                        }
+                    }
+                    Key {
+                        visible: app.away && !app.closed && !app.idle
+                        symbol: "target"
+                        label: "Go to"
+                        onClicked: app.send("go-to")
+                    }
+                    Key {
+                        symbol: "more"
+                        label: app.expanded ? "Less" : "More"
+                        onClicked: app.expanded=!app.expanded
+                    }
+                    Key {
+                        symbol: "settings"
+                        label: "Settings"
+                        onClicked: settingsWindow.visible=true
+                    }
+                    Key {
+                        symbol: "close"
+                        label: app.idle ? "Close" : app.recording || app.busy ? "Cancel" : "Discard"
+                        onClicked: app.dismiss()
+                    }
+                }
+            }
+        }
         Surface {
             id: card
-            anchors.fill: parent
+            visible: panel.details
+            x: panel.anchors.left ? bar.width+look.gap : 0
+            y: panel.anchors.top ? 0 : panel.height-height
+            width: Math.max(0, panel.width-bar.width-look.gap)
+            implicitHeight: content.implicitHeight + 2*panel.pad + borderTop + borderBottom
+            height: Math.min(panel.height, implicitHeight)
             Flickable {
                 id: page
                 anchors.fill: parent
-                anchors.leftMargin: look.pad+card.borderLeft
-                anchors.rightMargin: look.pad+card.borderRight
-                anchors.topMargin: look.pad+card.borderTop
-                anchors.bottomMargin: look.pad+card.borderBottom
+                anchors.leftMargin: panel.pad+card.borderLeft
+                anchors.rightMargin: panel.pad+card.borderRight
+                anchors.topMargin: panel.pad+card.borderTop
+                anchors.bottomMargin: panel.pad+card.borderBottom
                 contentHeight: content.implicitHeight
                 boundsBehavior: Flickable.StopAtBounds
                 clip:true
                 Column {
                     id: content
                     width: page.width
-                    spacing: look.gap
-                    Row {
+                    spacing: app.expanded ? look.gap : panel.pad
+                    Label {
+                        visible: app.expanded || !app.idle || !!app.issue || !app.ready || settingsWindow.visible
                         width: parent.width
-                        spacing: look.gap
-                        Column {
-                            width: parent.width-controls.width-look.gap
-                            anchors.verticalCenter: parent.verticalCenter
-                            Label {
-                                text:"HyprDikta  /  "+app.prefs.language.toUpperCase()
-                                font.pixelSize: look.title
-                                font.bold:true
-                            }
-                            Label {
-                                text: app.status
-                                width: parent.width
-                                color: app.issue ? look.error : app.held && !app.idle ? look.warn : look.accent
-                                font.pixelSize: look.small
-                            }
-                        }
-                        Row {
-                            id: controls
-                            spacing:look.gap
-                            Key { text: app.expanded ? "Less" : "More"; onClicked: app.expanded=!app.expanded }
-                            Key { text: "⚙"; onClicked: settingsWindow.visible=true }
-                        }
+                        color: app.issue ? look.error : app.held && !app.idle ? look.warn : look.accent
+                        font.pixelSize: look.small
+                        text: settingsWindow.visible && app.idle ? "Close Settings to record"
+                            : app.status + (app.expanded ? " · "+app.prefs.language.toUpperCase() : "")
                     }
                     Label {
-                        visible: app.phase === "idle" && !app.issue
+                        visible: !!app.target || (app.expanded && app.idle)
                         width: parent.width
+                        font.pixelSize: app.expanded ? look.body : look.small
                         elide: Text.ElideMiddle
                         wrapMode: Text.NoWrap
                         maximumLineCount: 1
-                        text: settingsWindow.visible ? "Close Settings to record" : "Target · " + app.candidateName
-                    }
-                    Row {
-                        visible: !!app.target
-                        width: parent.width
-                        spacing: look.gap
-                        Label {
-                            width: parent.width-(back.visible ? back.width+look.gap : 0)
-                            anchors.verticalCenter: parent.verticalCenter
-                            text: (app.target?.app || "Window")+" · WS "+(app.target?.workspace || "–")+" · "+
-                                (app.closed ? "Unavailable" : app.away ? "Away" : "Focused")
-                            elide: Text.ElideMiddle
-                            maximumLineCount:1
-                            wrapMode:Text.NoWrap
-                        }
-                        Key {
-                            id: back
-                            visible: app.away && !app.closed && !app.idle
-                            text:"Go to"
-                            onClicked: app.send("go-to")
-                        }
+                        text: app.target ? (app.target.app || "Window")+" · WS "+(app.target.workspace || "–")+" · "+
+                            (app.closed ? "Unavailable" : app.away ? "Away" : "Focused") : app.candidateName
                     }
                     Label {
                         visible: !!app.issue
@@ -299,7 +393,7 @@ ShellRoot {
                         text: app.expanded ? app.issue : app.issue.split(".")[0]+"."
                     }
                     Label {
-                        visible: app.recording && !app.session.partial && !app.session.pending && !app.full && app.showWords
+                        visible: app.expanded && app.recording && !app.session.partial && !app.session.pending && app.showWords
                         text: app.session.sent ? "Sent · Listening…" : "Listening…"
                         color: look.accent
                     }
@@ -347,57 +441,7 @@ ShellRoot {
                         opacity: 0.75
                         font.pixelSize: look.small
                     }
-                    Flow {
-                        width: parent.width
-                        spacing: look.gap
-                        Key {
-                            visible: app.idle
-                            primary:true
-                            enabled: app.ready && !settingsWindow.visible
-                            text: "Record"
-                            onClicked: app.start()
-                        }
-                        Key {
-                            visible: app.recording
-                            text: app.session.armed ? "Stop & insert" : "Stop"
-                            primary:true
-                            onClicked: app.send("stop")
-                        }
-                        Key {
-                            visible: app.recording && app.session.armed
-                            text:"Stop only"
-                            onClicked: app.send("stop-only")
-                        }
-                        Key {
-                            visible: app.phase==="waiting"
-                            text:"Review"
-                            onClicked: app.send("review")
-                        }
-                        Key {
-                            visible: app.phase==="review"
-                            enabled: !app.away && app.showWords
-                            primary:true
-                            text: app.session.sent ? "Insert remaining" : "Insert"
-                            onClicked: app.send("insert")
-                        }
-                        Key {
-                            visible: !app.showWords && !app.idle
-                            text:"Reveal"
-                            onClicked: app.revealed=true
-                        }
-                        Key {
-                            visible: (app.phase==="error" || app.phase==="review") && app.showWords && !!(app.session.pending || app.session.partial)
-                            text:"Copy"
-                            onClicked: {
-                                Quickshell.clipboardText=app.session.pending+app.session.partial
-                                app.copied=true
-                            }
-                        }
-                        Key {
-                            text: app.idle ? "Close" : app.recording || app.busy ? "Cancel" : "Discard"
-                            onClicked: app.dismiss()
-                        }
-                    }
+
                 }
             }
         }

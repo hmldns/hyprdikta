@@ -45,12 +45,11 @@ The installed popup background is opaque. For the requested translucent widget, 
 
 ## 3. Layout and interaction
 
-**Compact widget.** Anchor to the chosen corner, bottom left by default. Use the usable output rectangle after reserved edges and apply `gapsOut` once. Fit the outer width to `Style.space(320)` (373 here). Height follows visible rows, padding, gaps and border insets. Use popup padding and row gaps. No keyboard grab, exclusive zone or invisible tap surface.
+**Compact widget.** Anchor to the chosen corner, bottom left by default. Apply the theme edge gap once. Fit the panel to its visible controls with one third of the popup padding and control gap rounded up. On the reference theme the idle strip is 60 × 201 logical pixels. Preserve keyboard focus and reserve no desktop space.
 
-1. Header uses body text for the app and workspace, a recording status, and a Settings action. Elide the app name before removing status or controls.
-2. Show delivery readiness independently. Offer **Go to** when away. Show one or two unsent lines in body text by default. Collapse the preview area entirely when Off. Keep waiting and failure messages visible.
-3. Keep **Stop & insert**, **Stop only** and **Cancel** adjacent while recording. Use native button styling. At the reference width there are 337 px inside the border and padding. Rounded-up button widths plus two gaps use 333 px. If they no longer fit, put Cancel on a second row, then stack as needed. Never truncate an action.
-4. Center native controls in nonoverlapping hit areas of at least 44 × 44 logical px for touch. Keep visible control geometry intact. Explicit status words accompany color.
+1. Use a single vertical column of icons at idle. The microphone starts recording, the inward chevron expands details, the sliders open Settings and the cross closes the panel. Omit the product name. Provide accessible action names, hover hints and text labels in the expanded view.
+2. Place controls first. During Live recording the square stops and inserts, the document stops for review, and the cross cancels. Keep each control at least 44 × 44 logical pixels. Scroll vertically when constrained by the output.
+3. Show status, the locked destination and pending speech on an adjacent surface toward the screen interior. Keep the empty space beside the toolbar click-through. Keep target and language details available when expanded. Show errors and waiting states even when transcript preview is Off.
 
 **Details.** Expand toward the screen interior with the docked edge fixed. Target a total width of `Style.space(520)` (607 here), clamped to available space. On narrow screens use the same surface with a scrollable detail area and pinned actions. Show the error, cause and recovery action. Separate provisional, queued, sent and confirmed text. Off requires an explicit reveal. Expanding cannot change delivery or focus.
 

@@ -1,0 +1,31 @@
+import QtQuick
+import QtQuick.Shapes
+
+// Shared vector artwork keeps the toolbar independent of installed icon fonts.
+Shape {
+    id: glyph
+    required property string symbol
+    required property color ink
+    width: 24
+    height: 24
+    readonly property var paths: ({
+        mic: "M9 5 a3 3 0 0 1 6 0 v7 a3 3 0 0 1 -6 0 Z M5 11 v1 a7 7 0 0 0 14 0 v-1 M12 19 v3 M9 22 h6",
+        stop: "M5 5 H19 V19 H5 Z",
+        hold: "M5 3 H15 L19 7 V21 H5 Z M9 11 H15 M9 15 H13",
+        insert: "M4 12 L10 18 L21 6",
+        copy: "M8 8 H21 V21 H8 Z M4 15 H3 V3 H15 V4",
+        reveal: "M2 12 Q12 -3 22 12 Q12 27 2 12 Z M9 12 a3 3 0 1 1 6 0 a3 3 0 1 1 -6 0",
+        target: "M4 8 V4 H8 M16 4 H20 V8 M20 16 V20 H16 M8 20 H4 V16 M9 12 a3 3 0 1 1 6 0 a3 3 0 1 1 -6 0",
+        settings: "M3 7 H7 M12 7 H21 M3 17 H12 M17 17 H21 M7 7 a2.5 2.5 0 1 1 5 0 a2.5 2.5 0 1 1 -5 0 M12 17 a2.5 2.5 0 1 1 5 0 a2.5 2.5 0 1 1 -5 0",
+        more: "M9 5 L16 12 L9 19",
+        close: "M6 6 L18 18 M18 6 L6 18"
+    })
+    ShapePath {
+        fillColor: glyph.symbol === "stop" ? glyph.ink : "transparent"
+        strokeColor: glyph.ink
+        strokeWidth: 1.9
+        capStyle: ShapePath.RoundCap
+        joinStyle: ShapePath.RoundJoin
+        PathSvg { path: glyph.paths[glyph.symbol] || "" }
+    }
+}

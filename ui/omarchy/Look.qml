@@ -17,7 +17,6 @@ Scope {
     readonly property int pad: O.Style.spacing.popupPadding
     readonly property int margin: O.Style.gapsOut
     readonly property int panelPad: O.Style.spacing.panelPadding
-    readonly property int narrow: O.Style.space(320)
     readonly property int wide: O.Style.space(520)
     readonly property int form: O.Style.space(380)
     readonly property int formHeight: O.Style.space(560)

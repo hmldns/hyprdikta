@@ -16,7 +16,6 @@ Scope {
     readonly property int pad: Math.round(14 * body / 12)
     readonly property int margin: 2
     readonly property int panelPad: Math.round(18 * body / 12)
-    readonly property int narrow: Math.round(320 * body / 12)
     readonly property int wide: Math.round(520 * body / 12)
     readonly property int form: Math.round(380 * body / 12)
     readonly property int formHeight: Math.round(560 * body / 12)

@@ -90,9 +90,9 @@ ipc metrics
 if [[ -n ${HD_INSPECT:-} ]]; then grim "$work/recording.png"; fi
 if [[ -f "$panel/Commons/qmldir" ]]; then
     echo -e '[font]\nbase-size=12' > "$HOME/.config/omarchy/shell.toml"
-    wait_for '.phase=="recording" and .panelWidth==320'
+    wait_for '.phase=="recording" and .bodySize==12 and .barWidth<80 and .panelWidth<320'
     echo -e '[font]\nbase-size=14' > "$HOME/.config/omarchy/shell.toml"
-    wait_for '.phase=="recording" and .panelWidth==373'
+    wait_for '.phase=="recording" and .bodySize==14 and .barWidth<80 and .panelWidth<320'
 fi
 wait_for '.sent==27'
 printf %s 'And so my fellow Americans.' | cmp - "$work/typed"
@@ -133,7 +133,13 @@ wait_for '.location=="here" and .phase=="review"'
 ipc cancel
 wait_for '.phase=="idle" and (.shown|not)'
 ipc openPanel
-wait_for '.shown'
+wait_for '.shown and .panelWidth<80 and .panelHeight>175 and .panelHeight<240'
+ipc metrics
+if [[ -n ${HD_INSPECT:-} ]]; then grim "$work/idle.png"; fi
+read -r x y < <(hyprctl -j layers | jq -r '..|objects|select(.namespace=="hyprdikta-widget")|[.x,.y]|@tsv')
+python spikes/focus/click.py "$width" "$height" at "$((x+30))" "$((y+77))"
+wait_for '.expanded and .phase=="idle" and .panelWidth>300'
+hyprctl -j activewindow | jq -e --argjson pid "$term" '.pid==$pid'
 ipc settings
 wait_for '.settings'
 sleep .4

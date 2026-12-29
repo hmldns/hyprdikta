@@ -12,11 +12,11 @@ Use a Hyprland session with systemd user services, the Lua configuration API, Qu
 hyprdikta show
 ```
 
-Installation starts the services in this session with the microphone off. Keep `~/.local/bin` on PATH. Use the app menu or `hyprdikta show` to see the controls without recording. Use **Settings** or `hyprdikta settings` to choose activation, Live delivery, preview, corner, swipe, language and whether the panel stays open.
+Installation starts the services in this session with the microphone off. Keep `~/.local/bin` on PATH. Use the app menu or `hyprdikta show` to see the controls without recording. The vertical toolbar starts with a microphone. Tap the chevron for labeled actions. Use the sliders icon or `hyprdikta settings` to choose activation, Live delivery, preview, corner, swipe, language and whether the panel stays open.
 
 1. Focus a disposable text prompt. Press **Super+Shift+D**, run `hyprdikta` or swipe up from the bottom-left corner while the widget is hidden. By default, activation starts recording immediately.
 2. Speak, then pause. TinyASR can revise provisional words in the panel. In recognized terminals, Live types only newly committed words. Switch windows and the queue waits for the original terminal. **Go to** returns there. Returning can release the queue immediately.
-3. Press the shortcut again or choose **Stop & insert** to finish and keep queued delivery armed. **Stop only** leaves unsent words for review. **Cancel** discards unsent words. Previously sent text stays in place. Other apps use **Stop** then **Insert** in the original window. Use **More** to inspect delivery and errors.
+3. Press the shortcut again or tap the square (**Stop & insert**) to finish and keep queued delivery armed. The document icon (**Stop only**) leaves unsent words for review. The cross (**Cancel**) discards unsent words. Previously sent text stays in place. Other apps use **Stop** then **Insert** in the original window. Use the chevron (**More**) to inspect delivery and errors.
 
 The lock identifies a window. You control its tab, pane, prompt, selection and caret. Keep them steady. Avoid sensitive fields. A virtual keyboard can race a focus change, and **Sent** means the input helper succeeded, without confirmation from the receiving app. No Enter, automatic backspacing or retry of uncertain writes. **Copy** explicitly replaces the clipboard and may enter clipboard history. Restarting services discards any pending session.
 
