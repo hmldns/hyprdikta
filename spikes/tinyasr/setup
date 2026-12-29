@@ -1,0 +1,23 @@
+#!/usr/bin/env bash
+set -euo pipefail
+cd "$(dirname "$0")"
+export PATH="$HOME/.cargo/bin:$PATH"
+rev=c2e03f26442ab2e4b9e14c3919a85eede2f86d84
+if [[ ! -e upstream ]]; then
+    git clone --filter=blob:none --sparse --revision="$rev" https://github.com/dkaraush/tinyasr.git upstream
+fi
+[[ $(git -C upstream rev-parse HEAD) == "$rev" ]] || { echo 'Unexpected TinyASR revision' >&2; exit 1; }
+[[ -z $(git -C upstream status --porcelain --untracked-files=no) ]] || { echo 'Review local TinyASR edits before setup' >&2; exit 1; }
+if [[ ! -e upstream/models/en-ru-uk.tzf.gz ]]; then
+    git -C upstream sparse-checkout set --no-cone '/src/' '/include/' '/Cargo.toml' '/LICENSE' '/models/en-ru-uk.tzf.gz' '/models/silero_vad.onnx.gz'
+fi
+mkdir -p assets
+for f in en-ru-uk.tzf silero_vad.onnx; do
+    gzip -dc "upstream/models/$f.gz" > "assets/$f"
+done
+if [[ ! -e assets/jfk.wav ]]; then
+    curl -fLSs https://raw.githubusercontent.com/ggml-org/whisper.cpp/master/samples/jfk.wav -o assets/jfk.wav
+fi
+sha256sum -c checksums
+cargo build --locked --offline --release
+cargo test --locked --offline --release

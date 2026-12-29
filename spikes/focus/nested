@@ -1,0 +1,68 @@
+#!/usr/bin/env bash
+# The parent session supplies only an output for the nested compositor.
+set -euo pipefail
+cd "$(dirname "$0")"
+panel=$PWD/shell.qml
+case "${WAYLAND_DISPLAY:?Start from a Wayland session}" in
+    /*) ;;
+    *) export WAYLAND_DISPLAY="$XDG_RUNTIME_DIR/$WAYLAND_DISPLAY" ;;
+esac
+work=$(mktemp -d /tmp/hd-test.XXXXXXXX)
+cleanup() {
+    for pid in ${editor:-} ${ui:-} ${term:-} ${wm:-}; do kill "$pid" 2>/dev/null || :; done
+    wait 2>/dev/null || :
+    if [[ ${ok:-0} == 1 ]]; then rm -rf -- "$work"; else echo "See $work/*.log" >&2; fi
+}
+trap cleanup EXIT
+export HOME="$work" XDG_RUNTIME_DIR="$work" XDG_CONFIG_HOME="$work/config"
+export XDG_CACHE_HOME="$work/cache" XDG_STATE_HOME="$work/state" XDG_DATA_HOME="$work/data"
+unset DISPLAY WAYLAND_SOCKET HYPRLAND_INSTANCE_SIGNATURE SWAYSOCK
+echo 'hl.config({animations={enabled=false}})' > "$work/test.lua"
+timeout -k 2 25 Hyprland -c "$work/test.lua" >"$work/wm.log" 2>&1 &
+wm=$!
+for i in {1..70}; do
+    socket=$(find "$work" -maxdepth 1 -type s -name 'wayland-*' -print -quit)
+    [[ -S $socket ]] && break
+    sleep .1
+done
+[[ -S $socket && $socket == "$work/"* ]]
+export WAYLAND_DISPLAY="$socket"
+sleep .6
+signature=$(find "$work/hypr" -name .socket.sock -printf '%h\n' -quit)
+[[ -S $signature/.socket.sock ]]
+export HYPRLAND_INSTANCE_SIGNATURE=${signature##*/}
+alacritty --class hyprdikta-test --config-file /dev/null -e bash -c 'stty raw -echo; head -c 3 > "$HOME/typed"; sleep 10' >"$work/terminal.log" 2>&1 &
+term=$!
+active(){ hyprctl -j activewindow | jq -er 'select(.class=="hyprdikta-test")|.address'; }
+for i in {1..50}; do if active >/dev/null; then break; fi; sleep .1; done
+before=$(active)
+sleep .3
+qs -p "$panel" >"$work/panel.log" 2>&1 &
+ui=$!
+taps(){ qs ipc -p "$panel" call focusProbe taps; }
+for i in {1..40}; do if [[ $(taps 2>/dev/null) == 0 ]]; then break; fi; sleep .1; done
+[[ $(taps) == 0 && $(active) == "$before" ]]
+read -r width height < <(hyprctl -j monitors | jq -r '.[0] | [(.width/.scale|round),(.height/.scale|round)]|@tsv')
+sleep .3
+python click.py "$width" "$height"
+echo "Overlay taps: $(taps)"
+[[ $(taps) == 1 && $(active) == "$before" ]]
+wtype abc
+sleep .3
+[[ $(cat "$work/typed") == abc && $(active) == "$before" ]]
+echo 'Alacritty retained keyboard input after a pointer tap. Received abc without Enter.'
+field=$PWD/field.qml
+qs -p "$field" >"$work/field.log" 2>&1 &
+editor=$!
+query(){ qs ipc -p "$field" call fieldProbe "$1"; }
+for i in {1..50}; do if [[ $(query ready 2>/dev/null) == true ]]; then break; fi; sleep .1; done
+[[ $(query ready) == true ]]
+query select
+python click.py "$width" "$height"
+[[ $(taps) == 2 && $(query ready) == true ]]
+wtype 'café 42'
+sleep .2
+result=$(query result)
+echo "Selection replacement: $result"
+[[ $result == 'left café 42 right' ]]
+ok=1

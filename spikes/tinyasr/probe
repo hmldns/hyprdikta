@@ -1,0 +1,16 @@
+#!/usr/bin/env bash
+set -euo pipefail
+root=$(cd "$(dirname "$0")" && pwd)
+run(){ (cd "$root" && exec ./target/release/hyprdikta-probe "$1"); }
+if [[ ! -x $root/target/release/hyprdikta-probe ]]; then echo "Run $root/setup first" >&2; exit 1; fi
+case ${1:-bench} in
+    bench|stream)
+        file=${2:-"$root/assets/jfk.wav"}
+        ffmpeg -nostdin -v error -i "$file" -ac 1 -ar 16000 -f s16le - | run "${1:-bench}" ;;
+    mic)
+        seconds=${2:-8}
+        [[ $seconds =~ ^([1-9]|[1-5][0-9]|60)$ ]] || { echo 'Choose 1–60 seconds' >&2; exit 2; }
+        echo "Recording for $seconds seconds. Ctrl+C cancels." >&2
+        pw-record --raw --rate 16000 --channels 1 --format s16 --sample-count "$((16000*seconds))" - | run stream ;;
+    *) echo "Usage: $0 [bench|stream] [audio-file] or $0 mic [seconds]" >&2; exit 2 ;;
+esac

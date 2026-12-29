@@ -1,0 +1,186 @@
+#!/usr/bin/env bash
+# The parent session supplies only an output for the nested compositor.
+set -euo pipefail
+cd "$(dirname "$0")"
+panel=$PWD
+case "${WAYLAND_DISPLAY:?Start from a Wayland session}" in
+    /*) ;;
+    *) export WAYLAND_DISPLAY="$XDG_RUNTIME_DIR/$WAYLAND_DISPLAY" ;;
+esac
+work=$(mktemp -d /tmp/hd-test.XXXXXXXX)
+cleanup() {
+    for pid in ${other:-} ${editor:-} ${ui:-} ${term:-} ${wm:-}; do kill "$pid" 2>/dev/null || :; done
+    wait 2>/dev/null || :
+    if [[ ${ok:-0} == 1 ]]; then rm -rf -- "$work"; else echo "See $work/*.log" >&2; fi
+}
+trap cleanup EXIT
+export HOME="$work" XDG_RUNTIME_DIR="$work" XDG_CONFIG_HOME="$work/config"
+export XDG_CACHE_HOME="$work/cache" XDG_STATE_HOME="$work/state" XDG_DATA_HOME="$work/data"
+unset DISPLAY WAYLAND_SOCKET HYPRLAND_INSTANCE_SIGNATURE SWAYSOCK
+echo 'hl.config({animations={enabled=false}})' > "$work/test.lua"
+echo 'hl.monitor({output="",mode="preferred",position="auto",scale=0.5})' >> "$work/test.lua"
+timeout -k 2 80 Hyprland -c "$work/test.lua" >"$work/wm.log" 2>&1 &
+wm=$!
+for i in {1..70}; do
+    socket=$(find "$work" -maxdepth 1 -type s -name 'wayland-*' -print -quit)
+    [[ -S $socket ]] && break
+    sleep .1
+done
+[[ -S $socket && $socket == "$work/"* ]]
+export WAYLAND_DISPLAY="$socket"
+sleep .6
+signature=$(find "$work/hypr" -name .socket.sock -printf '%h\n' -quit)
+[[ -S $signature/.socket.sock ]]
+export HYPRLAND_INSTANCE_SIGNATURE=${signature##*/}
+export HYPRDIKTA_SAMPLE=1 HYPRDIKTA_DOCK=bottom-left
+"$panel/../../hyprdikta"
+state(){ qs ipc -p "$panel" call hyprdikta "$1"; }
+trap 'state close || :; cleanup' EXIT
+for i in {1..35}; do if [[ $(state state 2>/dev/null) == idle ]]; then break; fi; sleep .1; done
+click(){
+    local width height
+    read -r width height < <(hyprctl -j monitors | jq -r '.[0] | [(.width/.scale|round),(.height/.scale|round)]|@tsv')
+    python ../focus/click.py "$width" "$height" "$@"
+}
+record(){ click record; }
+for i in {1..35}; do
+    pad=$(hyprctl -j activewindow | jq -r 'select((.title // "") | contains("Scratchpad")) | .address')
+    [[ -n $pad ]] && break
+    sleep .1
+done
+[[ -n $pad ]]
+bounds(){
+    hyprctl -j clients | jq -er --arg pad "$pad" '.[] | select(.address==$pad) |
+        [(.at[0]+.size[0]-21),(.at[1]+3),18,18]|join(",")'
+}
+[[ $(state markerState) == hidden ]]
+# A direct target can keep accepting commits without stealing focus.
+record
+sleep .3
+[[ $(state progress) == pad-false-0 ]]
+initial=$(bounds)
+[[ $(state markerState) == microphone && $(state markerBounds) == "$initial" ]]
+qs -p ../focus/field.qml > "$work/pad-away.log" 2>&1 &
+editor=$!
+for i in {1..60}; do if [[ $(state check) == true ]]; then break; fi; sleep .1; done
+echo "Background pad: $(state progress) $(state targetState)"
+[[ $(state check) == true && $(state targetState) == "away/Scratchpad · Text" ]]
+resized=$(bounds)
+echo "Tiled: $(state targetState) $(state markerBounds), expected $resized"
+[[ $(state markerBounds) == "$resized" ]]
+IFS=, read -r x y w h <<< "$resized"
+click at "$((x + w/2))" "$((y + h/2))"
+sleep .3
+[[ $(hyprctl -j activewindow | jq -r .address) == "$pad" ]]
+echo 'The pointer passed through the microphone to the original window.'
+record
+sleep .5
+[[ $(state state) == sent && $(state markerState) == hidden ]]
+[[ $(qs ipc -p ../focus/field.qml call fieldProbe result) == "left OLD right" ]]
+kill "$editor"
+wait "$editor" || :
+unset editor
+# No shell reads keystrokes here. Check actual bytes received by a normal terminal process.
+alacritty --config-file /dev/null -e bash -c 'stty raw -echo; exec cat > "$HOME/typed"' >"$work/term.log" 2>&1 &
+term=$!
+for i in {1..40}; do if [[ -f $work/typed ]]; then break; fi; sleep .1; done
+sleep .4
+hyprctl -j activewindow | jq -e '.class == "Alacritty"'
+record
+echo "Recording mode: $(state progress)"
+[[ $(state progress) == tty-false-0 ]]
+for i in {1..55}; do if [[ $(state progress) == tty-false-27 ]]; then break; fi; sleep .1; done
+echo "While still recording: $(state progress)"
+[[ $(state state) == recording ]]
+printf %s 'And so my fellow Americans.' | cmp - "$work/typed"
+# A later commit must not send the same prefix a second time.
+for i in {1..95}; do if [[ $(state state) == sent ]]; then break; fi; sleep .1; done
+echo "Complete: $(state progress)"
+[[ $(state state) == sent ]]
+printf %s 'And so my fellow Americans. Ask not what your country can do for you. Ask what you can do for your country.' | cmp - "$work/typed"
+echo 'Terminal received three commits with exact spacing, no duplicates and no Enter.'
+record
+sleep .5
+echo "Second record: $(state state) $(state progress) $(state targetState)"
+[[ $(state progress) == tty-false-0 ]]
+for i in {1..55}; do if [[ $(state progress) == tty-false-27 ]]; then break; fi; sleep .1; done
+[[ $(state progress) == tty-false-27 ]]
+qs -p ../focus/field.qml > "$work/field.log" 2>&1 &
+editor=$!
+sleep .6
+echo "After changing focus: $(state progress) $(state targetState)"
+[[ $(state targetState) == "away/Terminal · Live" ]]
+[[ $(state progress) == tty-true-27 ]]
+for i in {1..110}; do if [[ $(state state) == waiting ]]; then break; fi; sleep .1; done
+[[ $(state state) == waiting ]]
+[[ $(qs ipc -p ../focus/field.qml call fieldProbe result) == "left OLD right" ]]
+[[ $(wc -c < "$work/typed") == 134 ]]
+hyprctl dispatch "hl.dsp.focus({ window = \"pid:$term\" })"
+for i in {1..25}; do if [[ $(state state) == sent ]]; then break; fi; sleep .1; done
+echo "Automatic insertion after Stop: $(state state) $(state targetState)"
+[[ $(state state) == sent && $(state targetState) == "here/Terminal · Live" ]]
+hyprctl -j activewindow | jq -e --argjson pid "$term" '.pid == $pid'
+for i in 1 2; do printf %s 'And so my fellow Americans. Ask not what your country can do for you. Ask what you can do for your country.'; done | cmp - "$work/typed"
+echo 'Only the held suffix was delivered after returning.'
+# On return before Stop a new commit must arrive while still recording.
+record
+sleep .4
+[[ $(state progress) == tty-false-0 ]]
+hyprctl dispatch "hl.dsp.focus({ window = \"pid:$editor\" })"
+sleep .4
+[[ $(state targetState) == "away/Terminal · Live" ]]
+for i in {1..60}; do if [[ $(state queued) == true ]]; then break; fi; sleep .1; done
+[[ $(state queued) == true ]]
+[[ $(wc -c < "$work/typed") == 214 ]]
+click return
+for i in {1..25}; do if [[ $(state progress) == tty-false-27 ]]; then break; fi; sleep .1; done
+[[ $(state targetState) == "here/Terminal · Live" && $(state state) == recording ]]
+[[ $(state progress) == tty-false-27 ]]
+[[ $(wc -c < "$work/typed") == 241 ]]
+echo 'Returning during capture delivered the pending commit exactly once.'
+# Stop only while away must disable automatic insertion after focus returns.
+hyprctl dispatch "hl.dsp.focus({ window = \"pid:$editor\" })"
+for i in {1..55}; do if [[ $(state queued) == true ]]; then break; fi; sleep .1; done
+[[ $(state queued) == true ]]
+click other
+sleep .7
+[[ $(state state) == review ]]
+hyprctl dispatch "hl.dsp.focus({ window = \"pid:$term\" })"
+sleep .7
+[[ $(state state) == review && $(wc -c < "$work/typed") == 241 ]]
+record
+for i in {1..25}; do if [[ $(state state) == sent ]]; then break; fi; sleep .1; done
+[[ $(state state) == sent ]]
+[[ $(wc -c < "$work/typed") -gt 241 ]]
+[[ $(qs ipc -p ../focus/field.qml call fieldProbe result) == "left OLD right" ]]
+echo 'Stop only preserved the unsent suffix for explicit insertion.'
+# Two terminals can share the same class, title and workspace. Only the original
+# window may receive audio committed while the second terminal is active.
+before=$(wc -c < "$work/typed")
+record
+[[ $(state progress) == tty-false-0 ]]
+alacritty --config-file /dev/null -e bash -c 'stty raw -echo; exec cat > "$HOME/other"' >"$work/other.log" 2>&1 &
+other=$!
+for i in {1..60}; do if [[ $(state queued) == true ]]; then break; fi; sleep .1; done
+hyprctl -j activewindow | jq -e --argjson pid "$other" '.class == "Alacritty" and .pid == $pid'
+[[ $(state queued) == true && $(state targetState) == "away/Terminal · Live" ]]
+record # Stop & insert while the other terminal is active.
+for i in {1..25}; do if [[ $(state state) == waiting ]]; then break; fi; sleep .1; done
+[[ $(state markerState) == hidden ]]
+[[ $(state state) == waiting && -f $work/other && ! -s $work/other ]]
+[[ $(wc -c < "$work/typed") == "$before" ]]
+hyprctl dispatch "hl.dsp.focus({ window = \"pid:$term\" })"
+for i in {1..25}; do if [[ $(state state) == sent ]]; then break; fi; sleep .1; done
+[[ $(state state) == sent ]]
+tail -c "+$((before + 1))" "$work/typed" > "$work/suffix"
+grep -q '^And so my fellow Americans\.' "$work/suffix"
+[[ $(grep -o 'And so my fellow Americans' "$work/suffix" | wc -l) == 1 ]]
+[[ $(wc -l < "$work/suffix") == 0 && ! -s $work/other ]]
+echo 'Stop & insert waited through focus on a second Alacritty and sent once to the original.'
+kill "$term"
+wait "$term" || :
+unset term
+sleep .4
+echo "After closing terminal: $(state targetState)"
+[[ $(state targetState) == "closed/Terminal · Live" ]]
+ok=1
