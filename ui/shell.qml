@@ -209,28 +209,41 @@ ShellRoot {
         required property string label
         required property string symbol
         theme: look
-        text: app.expanded ? label : ""
+        text: ""
         tooltipText: app.expanded ? "" : label
         Accessible.role: Accessible.Button
         Accessible.name: label
         Accessible.onPressAction: if (enabled) clicked()
         width: controls.width
-        height: app.expanded ? Math.max(44, implicitHeight) : panel.hit
+        height: panel.hit
         Glyph {
-            visible: !app.expanded
-            anchors.centerIn: parent
+            anchors.left: parent.left
+            anchors.leftMargin: (panel.hit-width)/2
+            anchors.verticalCenter: parent.verticalCenter
             symbol: key.symbol
             ink: key.primary ? look.accent : look.fg
-            rotation: key.symbol === "more" && !panel.anchors.left ? 180 : 0
+            rotation: key.symbol === "more" && app.expanded === panel.anchors.left ? 180 : 0
+        }
+        Label {
+            visible: app.expanded
+            anchors.left: parent.left
+            anchors.leftMargin: panel.hit
+            anchors.right: parent.right
+            anchors.rightMargin: panel.pad
+            anchors.verticalCenter: parent.verticalCenter
+            text: key.label
+            color: key.primary ? look.accent : look.fg
+            wrapMode: Text.NoWrap
+            elide: Text.ElideRight
         }
     }
     PanelWindow {
         id: panel
         visible: app.shown
         readonly property int hit: Math.max(44, look.body * 3)
-        readonly property int pad: app.expanded ? look.pad : Math.ceil(look.pad / 3)
+        readonly property int pad: Math.ceil(look.pad / 3)
         readonly property bool details: app.expanded || app.phase !== "idle" || !!app.issue || !app.ready || settingsWindow.visible
-        readonly property int rail: (app.expanded ? look.body*13 : hit) + 2*pad + bar.borderLeft + bar.borderRight
+        readonly property int rail: (app.expanded ? hit+look.body*11 : hit) + 2*pad + bar.borderLeft + bar.borderRight
         readonly property int room: screen.width-2*look.margin
         implicitWidth: Math.min(room, app.expanded ? look.wide : rail + (details ? look.gap+look.body*16 : 0))
         implicitHeight: Math.min(screen.height-48, Math.max(bar.implicitHeight, details ? card.implicitHeight : 0))
@@ -271,7 +284,7 @@ ShellRoot {
                 Column {
                     id: controls
                     width: actions.width
-                    spacing: app.expanded ? look.gap : Math.ceil(look.gap / 3)
+                    spacing: Math.ceil(look.gap / 3)
                     Key {
                         visible: app.idle
                         primary:true
@@ -289,14 +302,14 @@ ShellRoot {
                     }
                     Key {
                         visible: app.recording && app.session.armed
-                        symbol: "hold"
-                        label: "Stop only"
+                        symbol: "stopReview"
+                        label: "Stop & review"
                         onClicked: app.send("stop-only")
                     }
                     Key {
                         visible: app.phase==="waiting"
-                        symbol: "hold"
-                        label: "Review"
+                        symbol: "review"
+                        label: "Review instead"
                         onClicked: app.send("review")
                     }
                     Key {

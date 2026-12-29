@@ -11,7 +11,8 @@ Shape {
     readonly property var paths: ({
         mic: "M9 5 a3 3 0 0 1 6 0 v7 a3 3 0 0 1 -6 0 Z M5 11 v1 a7 7 0 0 0 14 0 v-1 M12 19 v3 M9 22 h6",
         stop: "M5 5 H19 V19 H5 Z",
-        hold: "M5 3 H15 L19 7 V21 H5 Z M9 11 H15 M9 15 H13",
+        review: "M3 10 a7 7 0 1 0 14 0 a7 7 0 1 0 -14 0 M15 15 L21 21",
+        stopReview: "M3 10 a7 7 0 1 0 14 0 a7 7 0 1 0 -14 0 M15 15 L21 21 M8 8 H12 V12 H8 Z",
         insert: "M4 12 L10 18 L21 6",
         copy: "M8 8 H21 V21 H8 Z M4 15 H3 V3 H15 V4",
         reveal: "M2 12 Q12 -3 22 12 Q12 27 2 12 Z M9 12 a3 3 0 1 1 6 0 a3 3 0 1 1 -6 0",

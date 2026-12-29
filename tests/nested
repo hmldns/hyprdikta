@@ -136,9 +136,13 @@ ipc openPanel
 wait_for '.shown and .panelWidth<80 and .panelHeight>175 and .panelHeight<240'
 ipc metrics
 if [[ -n ${HD_INSPECT:-} ]]; then grim "$work/idle.png"; fi
-read -r x y < <(hyprctl -j layers | jq -r '..|objects|select(.namespace=="hyprdikta-widget")|[.x,.y]|@tsv')
+read -r x y barHeight < <(hyprctl -j layers | jq -r '..|objects|select(.namespace=="hyprdikta-widget")|[.x,.y,.h]|@tsv')
 python spikes/focus/click.py "$width" "$height" at "$((x+30))" "$((y+77))"
 wait_for '.expanded and .phase=="idle" and .panelWidth>300'
+if [[ -n ${HD_INSPECT:-} ]]; then sleep .2; grim "$work/expanded.png"; fi
+# Tapping the same chevron position must collapse again without changing focus.
+python spikes/focus/click.py "$width" "$height" at "$((x+30))" "$((y+77))"
+wait_for ".expanded==false and .panelHeight==$barHeight and .panelWidth<80"
 hyprctl -j activewindow | jq -e --argjson pid "$term" '.pid==$pid'
 ipc settings
 wait_for '.settings'
