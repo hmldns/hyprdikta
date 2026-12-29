@@ -1,0 +1,35 @@
+# Stages 1 and 2 · Review build
+
+**Decision requested after hands-on use** — does plain dictation feel reliable enough for everyday use? The first build uses the system microphone, a remembered language and immediate activation. Live delivery is on by default for supported terminals. The [checklist](implementation-plan.md) distinguishes implemented behavior from remaining acceptance checks. Additional modes, cloud providers, inline composition and a separate keyboard client are outside this review.
+
+## Five-minute walkthrough
+
+1. Open `hyprdikta show`. In Settings choose the speech language and leave Live on. Close Settings. Focus a disposable prompt such as `python -c 'input("Dictate here > ")'`. Keep the caret between two existing words. Avoid active commands, real chat prompts and sensitive text.
+2. Press **Super+Shift+D**. Confirm that the name, workspace and microphone identify the original window. Speak a sentence and pause. Check that committed words appear once before Stop, the pending preview shrinks, and both sides of the caret survive. Stop should finish the last words and hide the widget.
+3. Repeat, switch windows and speak. Check for a held queue. Choose **Stop & insert**, then **Go to**. Only the first terminal should receive the remaining text. Repeat with **Stop only**. Return and confirm the text waits for **Insert**. Cancel leaves sent text intact.
+4. Try **Review** by turning Live off, then switch preview between Pending only, Full transcript and Off. With Off, More should keep text hidden until Reveal. Try Keep open, the other corners and open-only activation.
+5. With the widget hidden, swipe up from the lower-left edge. Try portrait and landscape, and check for interference with desktop gestures. Switch the system input between recordings. Check for room noise, natural pauses, and any delayed or repeated characters.
+
+## Evidence
+
+| Area | Result |
+|---|---|
+| Rust release tests | Five tests passed for finalization, pending return, cancellation, conflicting replacements, target identity and control rejection. |
+| Local service | Replayed the public speech fixture through a private capture double with networking restricted to Unix sockets. Reused one service PID. A second utterance committed at 64.7 s without reactivation. Stale commands, duplicate Insert, owner disconnect, unavailable input and preference persistence passed. |
+| Delivery failures | A simulated one-byte partial write returned failure. The session surfaced uncertainty and refused replay. Closing the target preserved pending words. Changing preferences did not release a held draft. |
+| Nested Hyprland | Real Quickshell, wtype and two Alacritty windows with disposable input readers. The first 27 bytes matched the sample before Stop. Focus loss queued words and returning during capture or after Stop delivered them. Stop only, Cancel and auto-hide passed. The second reader stayed empty. No Enter observed. |
+| Activation and presentation | Tested the Hyprland global dispatcher, shortcut registration and removal, a simulated edge gesture, idle open-only activation, 18 px marker, Settings and Qt fallback. Changing the Omarchy base font from 14 to 12 and back resized the live widget from 373 to 320 to 373 logical pixels. |
+| Packaging | Built from a clean Git archive with the pinned upstream checkout and Cargo cache available offline. Staged install, hash verification and uninstall left no managed files. Verified the per-user installation, both services, shortcut and idle widget on Hyprland. Login startup remains optional. |
+
+One offline fixture run measured **126 ms** to a cold service snapshot, **33 ms** from warm Start to the first capture block, **873 ms** to first preview, **2.74 s** to first commit from the beginning of the sample and **46 ms** from Stop to final. Engine RSS after the test was about **83 MiB**. These are single-run observations on this device. They include fixture pacing and exclude the real microphone, desktop activation and display latency.
+
+## Open checks and limits
+
+- [ ] Check actual microphone switching, release, accuracy and latency for the three languages. Measure battery impact during ordinary use. No personal audio was used for automated acceptance.
+- [ ] Check touch routing and rotation on hardware. The nested test enables mouse events on a test copy of the swipe area. The installed version accepts touch only. The 64 × 10 edge surface can intercept other gestures there. Disable it in Settings if necessary.
+- [ ] Finish the [visual matrix](design.md#4-acceptance-checks), including narrow widths, all corners, theme transitions, reduced motion, Settings keyboard navigation and marker pass-through.
+- [ ] Repeat the existing-text test and watch for stray characters. Intermittently the nested raw reader had one extra leading byte before the expected phrase. The cause is unresolved. Subsequent runs passed byte-for-byte, including the Qt fallback. The test now checks for input before activation and before the first commit.
+- [ ] Assess real desktop delivery under rapid focus changes. Window identity is checked just before virtual typing. Verification and keystrokes cannot be atomic. **Sent** is a helper receipt. A window lock cannot identify a pane, selection, caret, password field or receiving program inside a terminal. Known sensitive classes and titles are blocked heuristically.
+- [ ] Verify opt-in login startup after an actual login. Reconnecting a lost widget starts empty. A restart discards the draft. There is no transcript recovery or automatic resend.
+
+See [installation, commands and test instructions](../README.md).

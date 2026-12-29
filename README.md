@@ -1,12 +1,48 @@
 # HyprDikta
 
-HyprDikta is an open-source dictation project for Linux. The goal is to speak, review the text and insert it into the intended field. Plain dictation works locally. Optional rewriting and cloud recognition belong to separate adapters.
+Local speech-to-text for Hyprland. A small Quickshell widget controls a resident Rust service running TinyASR. Audio comes from the default PipeWire microphone and stays on this device. The first [review build](specs/review.md) supports English, Russian and Ukrainian. Choose a language in Settings.
 
-This repository contains three experiments. The persistent service and provider adapters are still in design. No background process starts during installation.
+## Install and try
+
+Use a Hyprland session with systemd user services, the Lua configuration API, Quickshell (`/usr/bin/qs`), Qt Quick Controls, PipeWire (`pw-record`), `wtype`, Python 3.11+, Bash, GNU coreutils, gzip, recent Git with `clone --revision`, and current stable Rust with Cargo. The first build fetches pinned TinyASR source and model files plus Cargo dependencies. Subsequent dictation works offline.
+
+```sh
+./manage install
+./manage verify
+hyprdikta show
+```
+
+Installation starts the services in this session with the microphone off. Keep `~/.local/bin` on PATH. Use the app menu or `hyprdikta show` to see the controls without recording. Use **Settings** or `hyprdikta settings` to choose activation, Live delivery, preview, corner, swipe, language and whether the panel stays open.
+
+1. Focus a disposable text prompt. Press **Super+Shift+D**, run `hyprdikta` or swipe up from the bottom-left corner while the widget is hidden. By default, activation starts recording immediately.
+2. Speak, then pause. TinyASR can revise provisional words in the panel. In recognized terminals, Live types only newly committed words. Switch windows and the queue waits for the original terminal. **Go to** returns there. Returning can release the queue immediately.
+3. Press the shortcut again or choose **Stop & insert** to finish and keep queued delivery armed. **Stop only** leaves unsent words for review. **Cancel** discards unsent words. Previously sent text stays in place. Other apps use **Stop** then **Insert** in the original window. Use **More** to inspect delivery and errors.
+
+The lock identifies a window. You control its tab, pane, prompt, selection and caret. Keep them steady. Avoid sensitive fields. A virtual keyboard can race a focus change, and **Sent** means the input helper succeeded, without confirmation from the receiving app. No Enter, automatic backspacing or retry of uncertain writes. **Copy** explicitly replaces the clipboard and may enter clipboard history. Restarting services discards any pending session.
+
+## Desktop and lifecycle
+
+- `hyprdikta status` and `hyprdikta metrics` show state without transcript content. `hyprdikta stop`, `hold` and `cancel` control the current session.
+- `./manage start`, `stop`, `restart` and `status` control the engine and widget. Login startup is opt-in with `./manage enable`. Use `./manage disable` to reverse it.
+- The widget registers a session shortcut and skips conflicts. Set a chord such as `SUPER + ALT + D` or `off` in `~/.config/hyprdikta/hotkey` and restart the services. Settings live in `settings.json` alongside it, respecting `XDG_CONFIG_HOME`. The optional swipe surface occupies the bottom-left 64 × 10 logical pixels while hidden and idle.
+- Omarchy controls load from the installed shell. To force the Qt fallback, run `HYPRDIKTA_THEME=plain ./manage install`. No desktop plugin or changes to packaged files are required.
+- Run `./manage install` again to update. The installer verifies managed files before replacement. `./manage uninstall` removes the launcher, desktop entry, service units, app and model copies. Preferences and the build cache in the checkout remain.
+
+## Test and develop
+
+```sh
+./manage build
+./spikes/tinyasr/setup
+python tests/service.py --long
+./tests/nested
+HYPRDIKTA_THEME=plain ./tests/nested
+```
+
+The setup step uses curl to fetch the public sample. The nested tests require jq and Alacritty. Leave their temporary desktop untouched while they run. They use fixture audio and disposable terminal readers. See [review notes](specs/review.md) for coverage and hardware checks.
 
 ## Try the experiments
 
-Run `./hyprdikta` for the [combined dictation test](spikes/loop/README.md). Try live insertion in the scratchpad or select **Review first** to insert manually. The desktop overlay starts idle.
+Run `./spikes/loop/run` for the [combined dictation test](spikes/loop/README.md). Try live insertion in the scratchpad or select **Review first** to insert manually. The desktop overlay starts idle.
 
 ```sh
 ./spikes/tinyasr/setup

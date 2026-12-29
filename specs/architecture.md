@@ -11,6 +11,12 @@ CLI ───────────────┘                revisioned d
 PipeWire → bounded audio queue → recognition adapter
 ```
 
+## First implementation
+
+The [review build](review.md) implements the local path. `src/session.rs` owns state and delivery history. `src/main.rs` routes commands and checks readiness through `src/target.rs`. A single worker in `src/audio.rs` owns TinyASR and one capture child at a time. The widget talks to `$XDG_RUNTIME_DIR/hyprdikta/v1.sock` with newline-delimited version 1 JSON. Each command supplies an increasing request number and current session ID. Each reply carries an ordered full snapshot. See [the service test](../tests/service.py) for a runnable client.
+
+The first service accepts one widget at a time. Directory and socket permissions restrict access to the user. Disconnect cancels capture and drops the draft. The launcher forwards actions through Quickshell. Independent clients, capability negotiation, peer checks and handoff remain future design work. The current target adapter requires Hyprland. The desktop binding and Omarchy styling are optional. A separate touch surface in the widget handles the lower-left swipe. No plugin is required.
+
 ## Boundaries
 
 | Owner | Responsibility | Test double |
