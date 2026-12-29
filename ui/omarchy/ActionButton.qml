@@ -3,7 +3,8 @@ import qs.Ui as Ui
 
 Ui.Button {
     property bool primary: false
-    bordered: !primary
+    property bool quiet: false
+    bordered: !primary && !quiet
     selected: primary
     foreground: primary ? accent : theme.fg
     opacity: enabled ? 1 : 0.5

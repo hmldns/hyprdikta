@@ -84,7 +84,7 @@ echo "Simulated edge swipe started the recording."
 [[ ! -s $work/typed ]] || { echo "Unexpected terminal input before dictation"; exit 1; }
 # Test the actual Hyprland global dispatcher, then the two press/stop semantics.
 hyprctl dispatch 'hl.dsp.global("hyprdikta:activate")'
-wait_for '.phase=="recording" and .preview and .partial>0 and .marker!=""'
+wait_for '.phase=="recording" and .timer and .focusBadge=="Here" and .preview and .partial>0 and .marker!=""'
 ipc metrics
 [[ ! -s $work/typed ]] || { echo "Unexpected terminal input before first commit"; exit 1; }
 if [[ -n ${HD_INSPECT:-} ]]; then grim "$work/recording.png"; fi
@@ -94,13 +94,13 @@ if [[ -f "$panel/Commons/qmldir" ]]; then
     echo -e '[font]\nbase-size=14' > "$HOME/.config/omarchy/shell.toml"
     wait_for '.phase=="recording" and .bodySize==14 and .barWidth<80 and .panelWidth<320'
 fi
-wait_for '.sent==27'
+wait_for '.sent==27 and .seconds>=1'
 printf %s 'And so my fellow Americans.' | cmp - "$work/typed"
 alacritty --config-file /dev/null -e bash -c 'stty raw -echo; exec cat > "$HOME/other"' >"$work/other.log" 2>&1 &
 other=$!
 wait_for '.location=="away" and .queued>0'
 ipc activate
-wait_for '.phase=="waiting" and .marker=="" and .shown'
+wait_for '.phase=="waiting" and .marker=="" and .shown and (.timer|not)'
 [[ ! -s $work/other && $(wc -c < "$work/typed") == 27 ]]
 hyprctl dispatch "hl.dsp.focus({ window = \"pid:$term\" })"
 wait_for '.phase=="idle" and (.shown|not)'
@@ -113,9 +113,18 @@ ipc activate
 wait_for '.phase=="recording"'
 hyprctl dispatch "hl.dsp.focus({ window = \"pid:$other\" })"
 wait_for '.location=="away" and .queued>0'
+# The small preview cross must change only visibility, even while away.
+wait_for '.focusBadge=="Away" and .preview and .previewMode=="pending"'
+if [[ -n ${HD_INSPECT:-} ]]; then grim "$work/away.png"; fi
+read -r x y < <(hyprctl -j layers | jq -r '..|objects|select(.namespace=="hyprdikta-widget")|[.x,.y]|@tsv')
+read -r dx dy < <(ipc metrics | jq -r '[(.hideX|round),(.hideY|round)]|@tsv')
+python spikes/focus/click.py "$width" "$height" at "$((x+dx))" "$((y+dy))"
+wait_for '.phase=="recording" and .focusBadge=="Away" and .queued>0 and .previewMode=="off" and (.preview|not) and .panelWidth==.barWidth'
+jq -e '.preview=="off"' "$XDG_CONFIG_HOME/hyprdikta/settings.json"
+echo "Preview closed while away without stopping capture or losing pending text."
 before=$(wc -c < "$work/typed")
 hyprctl dispatch "hl.dsp.focus({ window = \"pid:$term\" })"
-wait_for '.phase=="recording" and .location=="here" and .sent==27 and .queued==0'
+wait_for '.phase=="recording" and .location=="here" and .focusBadge=="Here" and (.preview|not) and .sent==27 and .queued==0'
 [[ $(wc -c < "$work/typed") == "$((before+27))" && ! -s $work/other ]]
 ipc cancel
 wait_for '.phase=="idle"'
@@ -135,6 +144,7 @@ wait_for '.phase=="idle" and (.shown|not)'
 ipc openPanel
 wait_for '.shown and .panelWidth<80 and .panelHeight>175 and .panelHeight<240'
 ipc metrics
+sleep .25
 if [[ -n ${HD_INSPECT:-} ]]; then grim "$work/idle.png"; fi
 read -r x y barHeight < <(hyprctl -j layers | jq -r '..|objects|select(.namespace=="hyprdikta-widget")|[.x,.y,.h]|@tsv')
 python spikes/focus/click.py "$width" "$height" at "$((x+30))" "$((y+77))"

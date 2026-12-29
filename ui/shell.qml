@@ -31,6 +31,9 @@ ShellRoot {
     readonly property string issue: problem || session.error || snapshot?.notice || ""
     readonly property bool showWords: prefs.preview !== "off" || revealed
     readonly property bool full: expanded || prefs.preview === "full"
+    readonly property bool hasText: showWords && !!(session.pending || session.partial || (full && session.sent))
+    readonly property bool reviewing: phase==="review" || phase==="error"
+    readonly property string focusLabel: closed ? "Lost" : location==="unavailable" ? "?" : away ? "Away" : "Here"
     readonly property string status: {
         if (!ready) return "Connecting…"
         if (phase === "error") return "Check dictation"
@@ -41,6 +44,20 @@ ShellRoot {
         if (phase === "finishing") return "Finishing…"
         if (recording) return "Recording · " + (session.armed ? (away ? "Waiting" : "Live") : "Review")
         return "Ready"
+    }
+
+    // Measure from the first audio block. The refresh interval never counts as elapsed time.
+    property double captureStart: 0
+    property int elapsed: 0
+    onRecordingChanged: {
+        if (recording) captureStart=Date.now()
+        elapsed=0
+    }
+    Timer {
+        interval: 250
+        repeat: true
+        running: app.recording
+        onTriggered: app.elapsed=Math.max(0,Math.floor((Date.now()-app.captureStart)/1000))
     }
 
     function send(action, settings) {
@@ -141,6 +158,8 @@ ShellRoot {
         function metrics(): string {
             return JSON.stringify({phase:app.phase, shown:app.shown, settings:settingsWindow.visible,
                 location:app.location, marker:marker.bounds, sent:app.session.sent.length,
+                seconds:app.elapsed, timer:clockLabel.visible, focusBadge:focusBadge.visible ? focusBadge.text : "", previewMode:app.prefs.preview,
+                hideX:hidePreview.mapToItem(null,22,22).x, hideY:hidePreview.mapToItem(null,22,22).y,
                 queued:app.session.pending.length, partial:app.session.partial.length,
                 language:app.prefs.language, dock:app.prefs.dock, expanded:app.expanded, preview:transcript.visible, panelWidth:panel.width, panelHeight:panel.height, barWidth:bar.width, bodySize:look.body})
         }
@@ -217,10 +236,18 @@ ShellRoot {
         width: controls.width
         height: panel.hit
         Glyph {
+            id: actionGlyph
             anchors.left: parent.left
             anchors.leftMargin: (panel.hit-width)/2
             anchors.verticalCenter: parent.verticalCenter
             symbol: key.symbol
+            SequentialAnimation on opacity {
+                running: key.symbol==="stop" && app.recording && !look.reducedMotion
+                loops: Animation.Infinite
+                NumberAnimation { from: 1; to: 0.42; duration: 620; easing.type: Easing.InOutSine }
+                NumberAnimation { from: 0.42; to: 1; duration: 620; easing.type: Easing.InOutSine }
+                onRunningChanged: if (!running) actionGlyph.opacity=1
+            }
             ink: key.primary ? look.accent : look.fg
             rotation: key.symbol === "more" && app.expanded === panel.anchors.left ? 180 : 0
         }
@@ -239,10 +266,21 @@ ShellRoot {
     }
     PanelWindow {
         id: panel
-        visible: app.shown
+        // Animate both surfaces together. Do not restart the slide for a new word.
+        property real progress: app.shown ? 1 : 0
+        Behavior on progress {
+            enabled: !look.reducedMotion
+            NumberAnimation {
+                duration: app.shown ? 180 : 140
+                easing.type: app.shown ? Easing.OutCubic : Easing.InCubic
+            }
+        }
+        visible: app.shown || progress>0
+        readonly property real offset: (anchors.top ? -1 : 1)*(1-progress)*height
         readonly property int hit: Math.max(44, look.body * 3)
         readonly property int pad: Math.ceil(look.pad / 3)
-        readonly property bool details: app.expanded || app.phase !== "idle" || !!app.issue || !app.ready || settingsWindow.visible
+        readonly property bool details: app.expanded || app.hasText || !!app.issue || !app.ready
+            || app.busy || app.copied || (settingsWindow.visible && app.idle)
         readonly property int rail: (app.expanded ? hit+look.body*11 : hit) + 2*pad + bar.borderLeft + bar.borderRight
         readonly property int room: screen.width-2*look.margin
         implicitWidth: Math.min(room, app.expanded ? look.wide : rail + (details ? look.gap+look.body*16 : 0))
@@ -261,13 +299,13 @@ ShellRoot {
         color:"transparent"
         // Leave the space above or below the transcript available to the target.
         mask: Region {
-            Region { item: bar }
-            Region { item: panel.details ? card : null }
+            Region { item: app.shown ? bar : null }
+            Region { item: app.shown && panel.details ? card : null }
         }
         Surface {
             id: bar
             x: panel.anchors.left ? 0 : panel.width-width
-            y: panel.anchors.top ? 0 : panel.height-height
+            y: (panel.anchors.top ? 0 : panel.height-height)+panel.offset
             width: panel.rail
             implicitHeight: controls.implicitHeight + 2*panel.pad + borderTop + borderBottom
             height: Math.min(panel.height, implicitHeight)
@@ -285,6 +323,29 @@ ShellRoot {
                     id: controls
                     width: actions.width
                     spacing: Math.ceil(look.gap / 3)
+                    Label {
+                        id: focusBadge
+                        visible: !!app.target && !app.idle
+                        width: parent.width
+                        horizontalAlignment: Text.AlignHCenter
+                        text: app.focusLabel
+                        color: app.closed ? look.error : app.away ? look.warn : look.accent
+                        font.pixelSize: look.small
+                        font.bold: true
+                        Accessible.name: "Destination " + text
+                    }
+                    Label {
+                        id: clockLabel
+                        visible: app.recording
+                        width: parent.width
+                        horizontalAlignment: Text.AlignHCenter
+                        text: String(Math.floor(app.elapsed/60)).padStart(2,"0")+":"+String(app.elapsed%60).padStart(2,"0")
+                        font.pixelSize: look.small
+                        fontSizeMode: Text.HorizontalFit
+                        minimumPixelSize: 8
+                        wrapMode: Text.NoWrap
+                        Accessible.name: "Recording time "+text
+                    }
                     Key {
                         visible: app.idle
                         primary:true
@@ -321,7 +382,7 @@ ShellRoot {
                         onClicked: app.send("insert")
                     }
                     Key {
-                        visible: !app.showWords && !app.idle
+                        visible: !app.showWords && app.reviewing && !!(app.session.pending || app.session.partial)
                         symbol: "reveal"
                         label: "Reveal"
                         onClicked: app.revealed=true
@@ -363,7 +424,7 @@ ShellRoot {
             id: card
             visible: panel.details
             x: panel.anchors.left ? bar.width+look.gap : 0
-            y: panel.anchors.top ? 0 : panel.height-height
+            y: (panel.anchors.top ? 0 : panel.height-height)+panel.offset
             width: Math.max(0, panel.width-bar.width-look.gap)
             implicitHeight: content.implicitHeight + 2*panel.pad + borderTop + borderBottom
             height: Math.min(panel.height, implicitHeight)
@@ -382,7 +443,7 @@ ShellRoot {
                     width: page.width
                     spacing: app.expanded ? look.gap : panel.pad
                     Label {
-                        visible: app.expanded || !app.idle || !!app.issue || !app.ready || settingsWindow.visible
+                        visible: app.expanded || app.busy || !app.ready || (settingsWindow.visible && app.idle)
                         width: parent.width
                         color: app.issue ? look.error : app.held && !app.idle ? look.warn : look.accent
                         font.pixelSize: look.small
@@ -390,7 +451,7 @@ ShellRoot {
                             : app.status + (app.expanded ? " · "+app.prefs.language.toUpperCase() : "")
                     }
                     Label {
-                        visible: !!app.target || (app.expanded && app.idle)
+                        visible: app.expanded && (!!app.target || app.idle)
                         width: parent.width
                         font.pixelSize: app.expanded ? look.body : look.small
                         elide: Text.ElideMiddle
@@ -410,41 +471,81 @@ ShellRoot {
                         text: app.session.sent ? "Sent · Listening…" : "Listening…"
                         color: look.accent
                     }
-                    Flickable {
-                        id: transcript
-                        visible: app.showWords && !!(app.session.pending || app.session.partial || (app.full && app.session.sent))
+                    Item {
+                        visible: app.hasText
                         width: parent.width
-                        height: Math.min(words.implicitHeight, app.expanded ? Math.round(panel.screen.height*0.32) : Math.ceil(look.body*3.2))
-                        clip:true
-                        contentHeight: words.implicitHeight
-                        boundsBehavior: Flickable.StopAtBounds
-                        onContentHeightChanged: contentY=Math.max(0,contentHeight-height)
-                        onHeightChanged: contentY=Math.max(0,contentHeight-height)
-                        Column {
-                            id: words
-                            width: transcript.width
-                            Label {
-                                width:parent.width
-                                visible: app.full && !!app.session.sent
-                                text:"Sent  "+app.session.sent
-                                opacity:.68
+                        height: Math.max(hidePreview.height,transcript.height)
+                        Flickable {
+                            id: transcript
+                            visible: app.hasText
+                            width: Math.max(0,parent.width-hidePreview.width)
+                            anchors.verticalCenter: parent.verticalCenter
+                            height: Math.min(words.implicitHeight, app.expanded ? Math.round(panel.screen.height*0.32) : Math.ceil(look.body*3.2))
+                            clip:true
+                            contentHeight: words.implicitHeight
+                            boundsBehavior: Flickable.StopAtBounds
+                            flickableDirection: Flickable.VerticalFlick
+                            property bool followLatest: true
+                            function alignLatest() {
+                                if (followLatest && !moving) contentY=Math.max(0,contentHeight-height)
                             }
-                            Label {
-                                width:parent.width
-                                visible: !!app.session.pending
-                                text:(app.session.uncertain ? "Check  " : "Pending  ")+app.session.pending
-                                color:look.warn
+                            onMovementStarted: followLatest=false
+                            onMovementEnded: {
+                                followLatest=atYEnd || contentY+height>=contentHeight-2
+                                alignLatest()
                             }
-                            Label {
-                                width:parent.width
-                                visible: !!app.session.partial
-                                text:app.session.partial
-                                font.italic:true
+                            onVisibleChanged: {
+                                followLatest=true
+                                Qt.callLater(alignLatest)
                             }
+                            onContentHeightChanged: Qt.callLater(alignLatest)
+                            onHeightChanged: Qt.callLater(alignLatest)
+                            Column {
+                                id: words
+                                width: transcript.width
+                                Label {
+                                    width:parent.width
+                                    visible: app.full && !!app.session.sent
+                                    text:"Sent  "+app.session.sent
+                                    opacity:.68
+                                }
+                                Label {
+                                    width:parent.width
+                                    visible: !!app.session.pending
+                                    text:(app.full ? (app.session.uncertain ? "Check  " : "Pending  ") : "")+app.session.pending
+                                    color: app.full || app.session.uncertain ? look.warn : look.fg
+                                }
+                                Label {
+                                    width:parent.width
+                                    visible: !!app.session.partial
+                                    text:app.session.partial
+                                    font.italic: app.full
+                                }
+                            }
+                        }
+                        ActionButton {
+                            id: hidePreview
+                            quiet: true
+                            theme: look
+                            anchors.right: parent.right
+                            anchors.top: parent.top
+                            width: 44
+                            height: 44
+                            tooltipText: "Hide preview until enabled in Settings"
+                            Accessible.role: Accessible.Button
+                            Accessible.name: tooltipText
+                            Accessible.onPressAction: clicked()
+                            Glyph {
+                                anchors.centerIn: parent
+                                symbol: "close"
+                                ink: look.fg
+                                scale: 0.7
+                            }
+                            onClicked: app.update("preview","off")
                         }
                     }
                     Label {
-                        visible: app.copied || (!app.showWords && (app.phase==="waiting" || app.phase==="review"))
+                        visible: app.copied || (app.expanded && !app.showWords && !!app.session.pending)
                         text:app.copied ? "Copied to clipboard" : "Text pending · Preview off"
                     }
                     Label {

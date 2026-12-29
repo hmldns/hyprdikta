@@ -20,6 +20,10 @@ Installation starts the services in this session with the microphone off. Keep `
 
 The lock identifies a window. You control its tab, pane, prompt, selection and caret. Keep them steady. Avoid sensitive fields. A virtual keyboard can race a focus change, and **Sent** means the input helper succeeded, without confirmation from the receiving app. No Enter, automatic backspacing or retry of uncertain writes. **Copy** explicitly replaces the clipboard and may enter clipboard history. Restarting services discards any pending session.
 
+The toolbar shows **Here** or **Away** for the locked window. During capture, the clock above Stop measures elapsed recording time including pauses. Scroll up to read earlier words and return to the bottom to follow new speech.
+
+The small **× beside the words** hides the preview and remembers that choice. Recording and delivery continue. Restore it under **Settings → Transcript preview → Pending only** or **Full transcript**. In review, the eye reveals this draft temporarily. The separate cross on the toolbar cancels or discards the session.
+
 ## Desktop and lifecycle
 
 - `hyprdikta status` and `hyprdikta metrics` show state without transcript content. `hyprdikta stop`, `hold` and `cancel` control the current session.

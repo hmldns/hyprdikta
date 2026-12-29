@@ -6,6 +6,8 @@ C.Button {
     C.ToolTip.text: tooltipText
     C.ToolTip.visible: hovered && !!tooltipText
     C.ToolTip.delay: 400
+    property bool quiet: false
+    flat: quiet
     property bool primary: false
     highlighted: primary
     property bool focusable: false
