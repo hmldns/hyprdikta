@@ -1,0 +1,17 @@
+#!/usr/bin/env bash
+set -euo pipefail
+cd "$(dirname "$0")/.."
+out=${1:?destination}
+mkdir -p "$out"
+cp ui/*.qml "$out/"
+cp scripts/hotkey "$out/"
+shell=/usr/share/omarchy/shell
+if [[ ${HYPRDIKTA_THEME:-auto} != plain && -f $shell/Commons/qmldir && -f $shell/Ui/qmldir && -f $shell/Ui/BorderSurface.qml ]]; then
+    for module in Commons Ui; do
+        mkdir -p "$out/$module"
+        sed "1a prefer $shell/$module/" "$shell/$module/qmldir" > "$out/$module/qmldir"
+    done
+    cp ui/omarchy/*.qml "$out/"
+else
+    cp ui/plain/*.qml "$out/"
+fi

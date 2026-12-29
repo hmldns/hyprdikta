@@ -50,7 +50,12 @@ if sys.argv[3:] == ["return"]:
 if sys.argv[3:4] == ["at"]:
     x, y = map(int, sys.argv[4:6])
     bottom = height - y
-for opcode, args in [(1, (x, height - bottom, width, height)), (2, (272, 1)), (2, (272, 0))]:
+events = [(1, (x, height - bottom, width, height)), (2, (272, 1)), (2, (272, 0))]
+if sys.argv[3:] == ["swipe"]:
+    events = [(1, (24, height - 4, width, height)), (2, (272, 1)),
+              (1, (24, height - 16, width, height)), (1, (24, height - 60, width, height)),
+              (2, (272, 0))]
+for opcode, args in events:
     send(5, opcode, words(int(time.monotonic()*1000) & 0xffffffff, *args))
     send(5, 4)  # frame
     time.sleep(.12)

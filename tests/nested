@@ -1,0 +1,153 @@
+#!/bin/bash
+set -euo pipefail
+orig=$HOME
+cd "$(dirname "$0")/.."
+case "${WAYLAND_DISPLAY:?Start from a Wayland session}" in
+    /*) ;;
+    *) export WAYLAND_DISPLAY="$XDG_RUNTIME_DIR/$WAYLAND_DISPLAY" ;;
+esac
+work=$(mktemp -d /tmp/hd-test.XXXXXXXX)
+cleanup() {
+    for pid in ${other:-} ${engine:-} ${editor:-} ${ui:-} ${term:-} ${wm:-}; do kill "$pid" 2>/dev/null || :; done
+    wait 2>/dev/null || :
+    if [[ ${ok:-0} == 1 ]]; then rm -rf -- "$work"; else echo "See $work/*.log" >&2; fi
+}
+trap cleanup EXIT
+export HOME="$work" XDG_RUNTIME_DIR="$work" XDG_CONFIG_HOME="$work/config"
+export XDG_CACHE_HOME="$work/cache" XDG_STATE_HOME="$work/state" XDG_DATA_HOME="$work/data"
+unset DISPLAY WAYLAND_SOCKET HYPRLAND_INSTANCE_SIGNATURE SWAYSOCK
+echo 'hl.config({animations={enabled=false},general={gaps_out=80}})' > "$work/test.lua"
+echo 'hl.monitor({output="",mode="preferred",position="auto",scale=0.5})' >> "$work/test.lua"
+# Bind via the same runtime integration as the installed widget.
+timeout -k 2 90 Hyprland -c "$work/test.lua" >"$work/wm.log" 2>&1 &
+wm=$!
+for i in {1..70}; do
+    socket=$(find "$work" -maxdepth 1 -type s -name 'wayland-*' -print -quit)
+    [[ -S $socket ]] && break
+    sleep .1
+done
+[[ -S $socket && $socket == "$work/"* ]]
+export WAYLAND_DISPLAY="$socket"
+sleep .6
+signature=$(find "$work/hypr" -name .socket.sock -printf '%h\n' -quit)
+[[ -S $signature/.socket.sock ]]
+export HYPRLAND_INSTANCE_SIGNATURE=${signature##*/}
+export HYPRDIKTA_FIXTURE=$PWD/spikes/tinyasr/assets/jfk.wav
+export PATH=$PWD/tests:$PATH
+mkdir -p "$HOME/.local/state/omarchy/current/theme" "$HOME/.config/omarchy"
+if [[ -f $orig/.local/state/omarchy/current/theme/colors.toml ]]; then
+    cp "$orig"/.local/state/omarchy/current/theme/{colors,shell}.toml "$HOME/.local/state/omarchy/current/theme/"
+fi
+touch "$HOME/.local/state/omarchy/current/theme.generation"
+export XDG_STATE_HOME="$HOME/.local/state"
+echo -e '[font]\nbase-size=14' > "$HOME/.config/omarchy/shell.toml"
+echo "$work"
+target/release/hyprdikta spikes/tinyasr/assets >"$work/engine.log" 2>&1 &
+engine=$!
+panel="$work/ui"
+scripts/prepare-ui "$panel"
+# The nested compositor has a virtual pointer but no touch device. Route its
+# synthetic press through the same MultiPointTouchArea in this test copy only.
+sed -i 's/mouseEnabled: false/mouseEnabled: true/' "$panel/shell.qml"
+qs -p "$panel" >"$work/app.log" 2>&1 &
+ui=$!
+ipc(){ qs ipc -p "$panel" call dictation "$@"; }
+for i in {1..50}; do if [[ $(ipc status 2>/dev/null) == idle ]]; then break; fi; sleep .1; done
+cat "$work/engine.log"
+tail -25 "$work/app.log"
+ipc status
+scripts/hotkey attach
+hyprctl -j binds | jq -e 'any(.[]; .description=="Dictate with HyprDikta")'
+alacritty --config-file /dev/null -e bash -c 'stty raw -echo; exec cat > "$HOME/typed"' >"$work/term.log" 2>&1 &
+term=$!
+sleep .6
+[[ $(hyprctl -j configerrors) == "[]" || -z $(hyprctl configerrors) ]]
+hyprctl -j activewindow | jq -e --argjson pid "$term" '.pid==$pid'
+wait_for(){
+    for i in {1..65}; do
+        if ipc metrics | jq -e "$1" >/dev/null; then return; fi
+        sleep .1
+    done
+    ipc metrics
+    tail -20 "$work/app.log"
+    exit 1
+}
+# Verify that a swipe and a shortcut reach the same resident session.
+read -r width height < <(hyprctl -j monitors | jq -r '.[0] | [(.width/.scale|round),(.height/.scale|round)]|@tsv')
+hyprctl -j layers | jq '..|objects|select(.namespace=="hyprdikta-edge")|{x,y,w,h}'
+python spikes/focus/click.py "$width" "$height" swipe
+wait_for '.phase=="recording"'
+ipc cancel
+wait_for '.phase=="idle"'
+echo "Simulated edge swipe started the recording."
+# Test the actual Hyprland global dispatcher, then the two press/stop semantics.
+hyprctl dispatch 'hl.dsp.global("hyprdikta:activate")'
+wait_for '.phase=="recording" and .preview and .partial>0 and .marker!=""'
+ipc metrics
+if [[ -n ${HD_INSPECT:-} ]]; then grim "$work/recording.png"; fi
+if [[ -f "$panel/Commons/qmldir" ]]; then
+    echo -e '[font]\nbase-size=12' > "$HOME/.config/omarchy/shell.toml"
+    wait_for '.phase=="recording" and .panelWidth==320'
+    echo -e '[font]\nbase-size=14' > "$HOME/.config/omarchy/shell.toml"
+    wait_for '.phase=="recording" and .panelWidth==373'
+fi
+wait_for '.sent==27'
+printf %s 'And so my fellow Americans.' | cmp - "$work/typed"
+alacritty --config-file /dev/null -e bash -c 'stty raw -echo; exec cat > "$HOME/other"' >"$work/other.log" 2>&1 &
+other=$!
+wait_for '.location=="away" and .queued>0'
+ipc activate
+wait_for '.phase=="waiting" and .marker=="" and .shown'
+[[ ! -s $work/other && $(wc -c < "$work/typed") == 27 ]]
+hyprctl dispatch "hl.dsp.focus({ window = \"pid:$term\" })"
+wait_for '.phase=="idle" and (.shown|not)'
+[[ ! -s $work/other && $(wc -c < "$work/typed") -gt 27 ]]
+[[ $(grep -o 'And so my fellow Americans' "$work/typed" | wc -l) == 1 ]]
+[[ $(wc -l < "$work/typed") == 0 ]]
+echo "Live, focus lock, queued return and automatic hide passed."
+# Repeat while still recording. Return delivers the queue before Stop.
+ipc activate
+wait_for '.phase=="recording"'
+hyprctl dispatch "hl.dsp.focus({ window = \"pid:$other\" })"
+wait_for '.location=="away" and .queued>0'
+before=$(wc -c < "$work/typed")
+hyprctl dispatch "hl.dsp.focus({ window = \"pid:$term\" })"
+wait_for '.phase=="recording" and .location=="here" and .sent==27 and .queued==0'
+[[ $(wc -c < "$work/typed") == "$((before+27))" && ! -s $work/other ]]
+ipc cancel
+wait_for '.phase=="idle"'
+echo "Return during recording passed."
+before=$(wc -c < "$work/typed")
+ipc activate
+wait_for '.phase=="recording"'
+hyprctl dispatch "hl.dsp.focus({ window = \"pid:$other\" })"
+wait_for '.location=="away" and .queued>0'
+ipc hold
+wait_for '.phase=="review"'
+hyprctl dispatch "hl.dsp.focus({ window = \"pid:$term\" })"
+wait_for '.location=="here" and .phase=="review"'
+[[ $(wc -c < "$work/typed") == "$before" && ! -s $work/other ]]
+ipc cancel
+wait_for '.phase=="idle" and (.shown|not)'
+ipc openPanel
+wait_for '.shown'
+ipc settings
+wait_for '.settings'
+sleep .4
+if [[ -n ${HD_INSPECT:-} ]]; then grim "$work/settings.png"; fi
+echo "Stop only, manual review, cancellation and settings passed."
+kill "$ui"
+wait "$ui" || :
+unset ui
+mkdir -p "$XDG_CONFIG_HOME/hyprdikta"
+echo '{"immediate":false,"language":"uk","dock":"top-right","preview":"off"}' > "$XDG_CONFIG_HOME/hyprdikta/settings.json"
+qs -p "$panel" >>"$work/app.log" 2>&1 &
+ui=$!
+for i in {1..50}; do if [[ $(ipc status 2>/dev/null) == idle ]]; then break; fi; sleep .1; done
+ipc activate
+wait_for '.phase=="idle" and .shown and .language=="uk" and .dock=="top-right"'
+echo "Open-only activation and saved preferences passed with the same service."
+scripts/hotkey remove
+hyprctl -j binds | jq -e 'all(.[]; .description!="Dictate with HyprDikta")'
+if grep -E 'ReferenceError|TypeError|Binding loop|Failed to load' "$work/app.log"; then exit 1; fi
+if [[ -z ${HD_INSPECT:-} ]]; then ok=1; fi

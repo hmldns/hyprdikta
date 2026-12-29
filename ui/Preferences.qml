@@ -1,0 +1,113 @@
+import QtQuick
+import QtQuick.Controls as C
+import Quickshell
+
+FloatingWindow {
+    id: window
+    required property var theme
+    required property var settings
+    required property string notice
+    signal change(string key, var value)
+    visible: false
+    title: "HyprDikta · Settings"
+    implicitWidth: Math.min(theme.form, screen.width - 2 * theme.margin)
+    implicitHeight: Math.min(theme.formHeight, screen.height - 64)
+    color: theme.bg
+    Surface {
+        anchors.fill: parent
+        translucent: false
+        focus: true
+        Keys.onEscapePressed: window.visible = false
+        Flickable {
+            id: scroll
+            anchors.fill: parent
+            anchors.margins: window.theme.panelPad
+            clip: true
+            contentHeight: form.implicitHeight
+            boundsBehavior: Flickable.StopAtBounds
+            C.ScrollBar.vertical: C.ScrollBar {}
+            Column {
+                id: form
+                width: scroll.width - window.theme.gap
+                spacing: window.theme.gap
+                Row {
+                    width: parent.width
+                    Text {
+                        text: "HyprDikta"
+                        color: window.theme.fg
+                        font.family: window.theme.family
+                        font.pixelSize: window.theme.title
+                        font.bold: true
+                        anchors.verticalCenter: parent.verticalCenter
+                        width: parent.width - done.width
+                    }
+                    ActionButton {
+                        id: done
+                        theme: window.theme
+                        text: "Done"
+                        focusable: true
+                        primary: true
+                        onClicked: window.visible = false
+                    }
+                }
+                Text {
+                    text: window.notice || "Audio uses your system microphone. Changes to language and delivery apply to the next recording."
+                    width: parent.width
+                    wrapMode: Text.Wrap
+                    color: window.notice ? window.theme.error : window.theme.fg
+                    font.family: window.theme.family
+                    font.pixelSize: window.theme.small
+                }
+                CheckRow {
+                    width: parent.width
+                    label: "Record on activation"
+                    checked: window.settings.immediate
+                    onClicked: window.change("immediate", !window.settings.immediate)
+                }
+                CheckRow {
+                    width: parent.width
+                    label: "Live terminal insertion"
+                    checked: window.settings.live
+                    onClicked: window.change("live", !window.settings.live)
+                }
+                CheckRow {
+                    width: parent.width
+                    label: "Keep open after delivery"
+                    checked: window.settings.keepOpen
+                    onClicked: window.change("keepOpen", !window.settings.keepOpen)
+                }
+                Choice {
+                    theme: window.theme
+                    width: parent.width
+                    label: "Transcript preview"
+                    options: [{value:"pending", label:"Pending only"}, {value:"full", label:"Full transcript"}, {value:"off", label:"Off"}]
+                    value: window.settings.preview
+                    onChanged: value => window.change("preview",value)
+                }
+                Choice {
+                    theme: window.theme
+                    width: parent.width
+                    label: "Widget corner"
+                    options: ["bottom-left","bottom-right","top-left","top-right"].map(v =>
+                        ({value:v, label:v.charAt(0).toUpperCase()+v.slice(1).replace("-"," ")}))
+                    value: window.settings.dock
+                    onChanged: value => window.change("dock",value)
+                }
+                Choice {
+                    theme: window.theme
+                    width: parent.width
+                    label: "Recognition language"
+                    options: [{value:"en",label:"English"}, {value:"ru",label:"Русский"}, {value:"uk",label:"Українська"}]
+                    value: window.settings.language
+                    onChanged: value => window.change("language",value)
+                }
+                CheckRow {
+                    width: parent.width
+                    label: "Swipe up from bottom left"
+                    checked: window.settings.swipe
+                    onClicked: window.change("swipe", !window.settings.swipe)
+                }
+            }
+        }
+    }
+}

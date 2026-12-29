@@ -1,0 +1,50 @@
+#!/usr/bin/env python3
+"""Add a session-only shortcut. Leave other applications' bindings alone."""
+
+import json
+import os
+import re
+import subprocess
+import sys
+from pathlib import Path
+
+label = "Dictate with HyprDikta"
+config = (
+    Path(os.environ.get("XDG_CONFIG_HOME", Path.home() / ".config"))
+    / "hyprdikta/hotkey"
+)
+spec = config.read_text().strip().upper() if config.is_file() else "SUPER + SHIFT + D"
+binds = json.loads(subprocess.check_output(["hyprctl", "-j", "binds"], timeout=3))
+masks = {"SUPER": 64, "SHIFT": 1, "CTRL": 4, "ALT": 8}
+
+
+def chord(mask, key):
+    return " + ".join([name for name, bit in masks.items() if mask & bit] + [key])
+
+
+def execute(code):
+    subprocess.run(["hyprctl", "eval", code], check=True, timeout=3)
+
+
+if sys.argv[1] == "remove":
+    for b in binds:
+        if b.get("description") != label:
+            continue
+        m, k = b["modmask"], b["key"].upper()
+        if not re.fullmatch("[A-Z0-9]", k) or m & ~sum(masks.values()):
+            continue
+        if sum(1 for x in binds if x["modmask"] == m and x["key"].upper() == k) == 1:
+            execute(f'hl.unbind("{chord(m, k)}")')
+elif spec != "OFF":
+    *mods, key = [piece.strip() for piece in spec.split("+")]
+    if not mods or not set(mods) <= masks.keys() or not re.fullmatch("[A-Z0-9]", key):
+        sys.exit("Expected modifiers plus one letter or digit, or off")
+    mask = sum(masks[m] for m in set(mods))
+    for b in binds:
+        if b["modmask"] == mask and b["key"].upper() == key:
+            if b.get("description") == label:
+                sys.exit(0)
+            sys.exit(f"{spec} already assigned. Skipping HyprDikta shortcut.")
+    execute(
+        f'hl.bind("{chord(mask, key)}", hl.dsp.global("hyprdikta:activate"), {{ description = "{label}" }})'
+    )
