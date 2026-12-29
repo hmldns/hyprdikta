@@ -375,12 +375,6 @@ ShellRoot {
                         onClicked: if (enabled) app.send("stop-enter")
                     }
                     Key {
-                        visible: app.recording && app.session.armed
-                        symbol: "stopReview"
-                        label: "Stop & review"
-                        onClicked: app.send("stop-only")
-                    }
-                    Key {
                         visible: app.phase==="waiting"
                         symbol: "review"
                         label: "Review instead"

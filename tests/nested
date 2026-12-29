@@ -108,7 +108,7 @@ echo "Stop & Enter finalized words before one Return."
 sleep .25
 # Test the actual Hyprland global dispatcher, then the two press/stop semantics.
 hyprctl dispatch 'hl.dsp.global("hyprdikta:activate")'
-wait_for '.phase=="recording" and .timer and .focusBadge=="" and .canSubmit and .preview and .partial>0 and .marker!=""'
+wait_for '.phase=="recording" and .timer and .panelHeight<300 and .focusBadge=="" and .canSubmit and .preview and .partial>0 and .marker!=""'
 ipc metrics
 [[ ! -s $work/typed ]] || { echo "Unexpected terminal input before first commit"; exit 1; }
 if [[ -n ${HD_INSPECT:-} ]]; then grim "$work/recording.png"; fi

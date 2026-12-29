@@ -6,7 +6,7 @@
 
 1. Open `hyprdikta show`. In Settings choose the speech language and leave Live on. Close Settings. Focus a disposable prompt such as `python -c 'input("Dictate here > ")'`. Keep the caret between two existing words. Avoid active commands, real chat prompts and sensitive text.
 2. Press **Super+Shift+D**. Confirm that the name, workspace and microphone identify the original window. Speak a sentence and pause. Check that committed words appear once before Stop, the pending preview shrinks, and both sides of the caret survive. Stop should finish the last words and hide the widget.
-3. Repeat, switch windows and speak. Check for a held queue. Choose **Stop & insert**, then **Go to**. Only the first terminal should receive the remaining text. Repeat with **Stop & review**. Return and confirm the text waits for **Insert**. Cancel leaves sent text intact.
+3. Repeat, switch windows and speak. Check for a held queue. Choose **Stop & insert**, then **Go to**. Only the first terminal should receive the remaining text. Repeat and choose **Review instead** while delivery is waiting. Return and confirm the text waits for **Insert**. Cancel leaves sent text intact.
 4. Try **Review** by turning Live off, then switch preview between Pending only, Full transcript and Off. With Off, More should keep text hidden until Reveal. Try Keep open, the other corners and open-only activation.
 5. With the widget hidden, swipe up from the lower-left edge. Try portrait and landscape, and check for interference with desktop gestures. Switch the system input between recordings. Check for room noise, natural pauses, and any delayed or repeated characters.
 
