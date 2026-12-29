@@ -10,6 +10,7 @@ Shape {
     height: 24
     readonly property var paths: ({
         mic: "M9 5 a3 3 0 0 1 6 0 v7 a3 3 0 0 1 -6 0 Z M5 11 v1 a7 7 0 0 0 14 0 v-1 M12 19 v3 M9 22 h6",
+        submit: "M3 3 H11 V11 H3 Z M21 7 V17 H6 M10 13 L6 17 L10 21",
         stop: "M5 5 H19 V19 H5 Z",
         review: "M3 10 a7 7 0 1 0 14 0 a7 7 0 1 0 -14 0 M15 15 L21 21",
         stopReview: "M3 10 a7 7 0 1 0 14 0 a7 7 0 1 0 -14 0 M15 15 L21 21 M8 8 H12 V12 H8 Z",

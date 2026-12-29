@@ -33,7 +33,7 @@ ShellRoot {
     readonly property bool full: expanded || prefs.preview === "full"
     readonly property bool hasText: showWords && !!(session.pending || session.partial || (full && session.sent))
     readonly property bool reviewing: phase==="review" || phase==="error"
-    readonly property string focusLabel: closed ? "Lost" : location==="unavailable" ? "?" : away ? "Away" : "Here"
+    readonly property string focusLabel: closed ? "Lost" : location==="unavailable" ? "?" : away ? "Away" : ""
     readonly property string status: {
         if (!ready) return "Connecting…"
         if (phase === "error") return "Check dictation"
@@ -158,6 +158,7 @@ ShellRoot {
         function metrics(): string {
             return JSON.stringify({phase:app.phase, shown:app.shown, settings:settingsWindow.visible,
                 location:app.location, marker:marker.bounds, sent:app.session.sent.length,
+                canSubmit:submitKey.enabled, submitX:submitKey.mapToItem(null,22,22).x, submitY:submitKey.mapToItem(null,22,22).y,
                 seconds:app.elapsed, timer:clockLabel.visible, focusBadge:focusBadge.visible ? focusBadge.text : "", previewMode:app.prefs.preview,
                 hideX:hidePreview.mapToItem(null,22,22).x, hideY:hidePreview.mapToItem(null,22,22).y,
                 queued:app.session.pending.length, partial:app.session.partial.length,
@@ -281,9 +282,12 @@ ShellRoot {
         readonly property int pad: Math.ceil(look.pad / 3)
         readonly property bool details: app.expanded || app.hasText || !!app.issue || !app.ready
             || app.busy || app.copied || (settingsWindow.visible && app.idle)
+        // A layer resize can trigger an animation of the entire window. Hold
+        // its footprint between commits, leaving the empty area click-through.
+        readonly property bool reservePreview: details || app.recording || app.busy
         readonly property int rail: (app.expanded ? hit+look.body*11 : hit) + 2*pad + bar.borderLeft + bar.borderRight
         readonly property int room: screen.width-2*look.margin
-        implicitWidth: Math.min(room, app.expanded ? look.wide : rail + (details ? look.gap+look.body*16 : 0))
+        implicitWidth: Math.min(room, app.expanded ? look.wide : rail + (reservePreview ? look.gap+look.body*16 : 0))
         implicitHeight: Math.min(screen.height-48, Math.max(bar.implicitHeight, details ? card.implicitHeight : 0))
         anchors {
             left: app.prefs.dock.endsWith("left")
@@ -325,7 +329,7 @@ ShellRoot {
                     spacing: Math.ceil(look.gap / 3)
                     Label {
                         id: focusBadge
-                        visible: !!app.target && !app.idle
+                        visible: !!app.target && !app.idle && app.away
                         width: parent.width
                         horizontalAlignment: Text.AlignHCenter
                         text: app.focusLabel
@@ -360,6 +364,15 @@ ShellRoot {
                         label: app.session.armed ? "Stop & insert" : "Stop"
                         primary:true
                         onClicked: app.send("stop")
+                    }
+                    Key {
+                        id: submitKey
+                        visible: app.recording && app.session.armed
+                        enabled: visible && !app.away && !settingsWindow.visible && !!app.target?.terminal
+                            && app.candidate?.address === "0x"+app.target.address
+                        symbol: "submit"
+                        label: "Stop & Enter"
+                        onClicked: if (enabled) app.send("stop-enter")
                     }
                     Key {
                         visible: app.recording && app.session.armed
@@ -423,7 +436,13 @@ ShellRoot {
         Surface {
             id: card
             visible: panel.details
-            x: panel.anchors.left ? bar.width+look.gap : 0
+            property real reveal: panel.details ? 1 : 0
+            Behavior on reveal {
+                enabled: !look.reducedMotion
+                NumberAnimation { duration: 120; easing.type: Easing.OutCubic }
+            }
+            opacity: reveal
+            x: panel.anchors.left ? bar.width+look.gap*reveal : look.gap*(1-reveal)
             y: (panel.anchors.top ? 0 : panel.height-height)+panel.offset
             width: Math.max(0, panel.width-bar.width-look.gap)
             implicitHeight: content.implicitHeight + 2*panel.pad + borderTop + borderBottom

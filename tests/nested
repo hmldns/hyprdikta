@@ -59,7 +59,7 @@ tail -25 "$work/app.log"
 ipc status
 scripts/hotkey attach
 hyprctl -j binds | jq -e 'any(.[]; .description=="Dictate with HyprDikta")'
-alacritty --config-file /dev/null -e bash -c 'stty raw -echo; exec cat > "$HOME/typed"' >"$work/term.log" 2>&1 &
+alacritty --config-file /dev/null -e bash -c 'stty raw -echo; exec cat >> "$HOME/typed"' >"$work/term.log" 2>&1 &
 term=$!
 sleep .6
 [[ $(hyprctl -j configerrors) == "[]" || -z $(hyprctl configerrors) ]]
@@ -74,27 +74,52 @@ wait_for(){
     exit 1
 }
 # Verify that a swipe and a shortcut reach the same resident session.
-read -r width height < <(hyprctl -j monitors | jq -r '.[0] | [(.width/.scale|round),(.height/.scale|round)]|@tsv')
+# The parent can retile the nested compositor between taps.
+touch_at() {
+    local width height
+    read -r width height < <(hyprctl -j monitors | jq -r '.[0] | [(.width/.scale|round),(.height/.scale|round)]|@tsv')
+    python spikes/focus/click.py "$width" "$height" "$@"
+}
 hyprctl -j layers | jq '..|objects|select(.namespace=="hyprdikta-edge")|{x,y,w,h}'
-python spikes/focus/click.py "$width" "$height" swipe
+touch_at swipe
 wait_for '.phase=="recording"'
 ipc cancel
 wait_for '.phase=="idle"'
 echo "Simulated edge swipe started the recording."
 [[ ! -s $work/typed ]] || { echo "Unexpected terminal input before dictation"; exit 1; }
+# Only the dedicated button may send Return. The terminal is a raw
+# byte collector without a shell prompt or a command interpreter.
+before=$(wc -c < "$work/typed")
+ipc activate
+wait_for '.phase=="recording" and .canSubmit and .partial>0 and .sent==0'
+read -r x y < <(hyprctl -j layers | jq -r '..|objects|select(.namespace=="hyprdikta-widget")|[.x,.y]|@tsv')
+read -r dx dy < <(ipc metrics | jq -r '[(.submitX|round),(.submitY|round)]|@tsv')
+touch_at at "$((x+dx))" "$((y+dy))"
+wait_for '.phase=="idle" and (.shown|not)'
+python - "$work/typed" "$before" <<'CHECK'
+from pathlib import Path
+import sys
+data=Path(sys.argv[1]).read_bytes()
+assert data.count(b"\r")==1 and data.endswith(b"\r") and b"\n" not in data
+assert data[int(sys.argv[2]):-1].strip()
+CHECK
+: > "$work/typed"
+echo "Stop & Enter finalized words before one Return."
+sleep .25
 # Test the actual Hyprland global dispatcher, then the two press/stop semantics.
 hyprctl dispatch 'hl.dsp.global("hyprdikta:activate")'
-wait_for '.phase=="recording" and .timer and .focusBadge=="Here" and .preview and .partial>0 and .marker!=""'
+wait_for '.phase=="recording" and .timer and .focusBadge=="" and .canSubmit and .preview and .partial>0 and .marker!=""'
 ipc metrics
 [[ ! -s $work/typed ]] || { echo "Unexpected terminal input before first commit"; exit 1; }
 if [[ -n ${HD_INSPECT:-} ]]; then grim "$work/recording.png"; fi
+size=$(ipc metrics | jq -c '[.panelWidth,.panelHeight]')
 if [[ -f "$panel/Commons/qmldir" ]]; then
     echo -e '[font]\nbase-size=12' > "$HOME/.config/omarchy/shell.toml"
     wait_for '.phase=="recording" and .bodySize==12 and .barWidth<80 and .panelWidth<320'
     echo -e '[font]\nbase-size=14' > "$HOME/.config/omarchy/shell.toml"
     wait_for '.phase=="recording" and .bodySize==14 and .barWidth<80 and .panelWidth<320'
 fi
-wait_for '.sent==27 and .seconds>=1'
+wait_for ".sent==27 and .seconds>=1 and [.panelWidth,.panelHeight]==$size"
 printf %s 'And so my fellow Americans.' | cmp - "$work/typed"
 alacritty --config-file /dev/null -e bash -c 'stty raw -echo; exec cat > "$HOME/other"' >"$work/other.log" 2>&1 &
 other=$!
@@ -108,23 +133,25 @@ wait_for '.phase=="idle" and (.shown|not)'
 [[ $(grep -o 'And so my fellow Americans' "$work/typed" | wc -l) == 1 ]]
 [[ $(wc -l < "$work/typed") == 0 ]]
 echo "Live, focus lock, queued return and automatic hide passed."
+sleep .25
 # Repeat while still recording. Return delivers the queue before Stop.
 ipc activate
 wait_for '.phase=="recording"'
 hyprctl dispatch "hl.dsp.focus({ window = \"pid:$other\" })"
 wait_for '.location=="away" and .queued>0'
 # The small preview cross must change only visibility, even while away.
-wait_for '.focusBadge=="Away" and .preview and .previewMode=="pending"'
+wait_for '.focusBadge=="Away" and .preview and .previewMode=="pending" and .hideY<.panelHeight'
+sleep .2
 if [[ -n ${HD_INSPECT:-} ]]; then grim "$work/away.png"; fi
 read -r x y < <(hyprctl -j layers | jq -r '..|objects|select(.namespace=="hyprdikta-widget")|[.x,.y]|@tsv')
 read -r dx dy < <(ipc metrics | jq -r '[(.hideX|round),(.hideY|round)]|@tsv')
-python spikes/focus/click.py "$width" "$height" at "$((x+dx))" "$((y+dy))"
-wait_for '.phase=="recording" and .focusBadge=="Away" and .queued>0 and .previewMode=="off" and (.preview|not) and .panelWidth==.barWidth'
+touch_at at "$((x+dx))" "$((y+dy))"
+wait_for '.phase=="recording" and .focusBadge=="Away" and (.canSubmit|not) and .queued>0 and .previewMode=="off" and (.preview|not) and .panelWidth>.barWidth'
 jq -e '.preview=="off"' "$XDG_CONFIG_HOME/hyprdikta/settings.json"
 echo "Preview closed while away without stopping capture or losing pending text."
 before=$(wc -c < "$work/typed")
 hyprctl dispatch "hl.dsp.focus({ window = \"pid:$term\" })"
-wait_for '.phase=="recording" and .location=="here" and .focusBadge=="Here" and (.preview|not) and .sent==27 and .queued==0'
+wait_for '.phase=="recording" and .location=="here" and .focusBadge=="" and .canSubmit and (.preview|not) and .sent==27 and .queued==0'
 [[ $(wc -c < "$work/typed") == "$((before+27))" && ! -s $work/other ]]
 ipc cancel
 wait_for '.phase=="idle"'
@@ -147,11 +174,11 @@ ipc metrics
 sleep .25
 if [[ -n ${HD_INSPECT:-} ]]; then grim "$work/idle.png"; fi
 read -r x y barHeight < <(hyprctl -j layers | jq -r '..|objects|select(.namespace=="hyprdikta-widget")|[.x,.y,.h]|@tsv')
-python spikes/focus/click.py "$width" "$height" at "$((x+30))" "$((y+77))"
+touch_at at "$((x+30))" "$((y+77))"
 wait_for '.expanded and .phase=="idle" and .panelWidth>300'
 if [[ -n ${HD_INSPECT:-} ]]; then sleep .2; grim "$work/expanded.png"; fi
 # Tapping the same chevron position must collapse again without changing focus.
-python spikes/focus/click.py "$width" "$height" at "$((x+30))" "$((y+77))"
+touch_at at "$((x+30))" "$((y+77))"
 wait_for ".expanded==false and .panelHeight==$barHeight and .panelWidth<80"
 hyprctl -j activewindow | jq -e --argjson pid "$term" '.pid==$pid'
 ipc settings
