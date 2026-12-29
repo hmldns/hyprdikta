@@ -213,10 +213,12 @@ ShellRoot {
                 transparency:app.prefs.transparency, canSubmit:submitKey.enabled, submitX:submitKey.mapToItem(null,22,22).x, submitY:submitKey.mapToItem(null,22,22).y,
                 seconds:app.elapsed, timer:clockLabel.visible, canReturn:returnKey.enabled, targetInk:String(returnKey.tint),
                 returnX:returnKey.mapToItem(null,22,22).x, returnY:returnKey.mapToItem(null,22,22).y,
-                previewMode:app.prefs.preview,
+                previewMode:app.prefs.preview, rolling:headerLine.visible || compactLine.visible,
+                lineSize:headerLine.visible ? headerLine.size : compactLine.size,
+                moreX:moreKey.mapToItem(null,22,22).x, moreY:moreKey.mapToItem(null,22,22).y,
                 hideX:hidePreview.mapToItem(null,22,22).x, hideY:hidePreview.mapToItem(null,22,22).y,
                 queued:app.session.pending.length, partial:app.session.partial.length,
-                language:app.prefs.language, dock:app.prefs.dock, expanded:app.expanded, preview:transcript.visible, panelWidth:panel.width, panelHeight:panel.height, barWidth:bar.width, bodySize:look.body})
+                language:app.prefs.language, dock:app.prefs.dock, expanded:app.expanded, preview:transcript.visible || compactLine.visible, panelWidth:panel.width, panelHeight:panel.height, barWidth:bar.width, bodySize:look.body})
         }
         function stop(): void { app.send("stop") }
         function hold(): void { app.send(app.phase==="waiting" ? "review" : "stop-only") }
@@ -278,6 +280,26 @@ ShellRoot {
         font.pixelSize: look.body
         wrapMode: Text.Wrap
     }
+    // A single clipped line, centered until it fills the available width.
+    // Base motion on the measured glyphs, including provisional corrections.
+    component RunningText: Item {
+        required property int size
+        clip: true
+        Label {
+            id: line
+            text: parent.visible ? panel.recent : ""
+            font.pixelSize: parent.size
+            wrapMode: Text.NoWrap
+            anchors.verticalCenter: parent.verticalCenter
+            readonly property real space: parent.width-implicitWidth
+            x: Math.round(space<0 ? space : space/2)
+            Behavior on x {
+                enabled: !look.reducedMotion && line.visible && !panel.outgoing
+                    && Math.abs(line.x-targetValue)<line.parent.width
+                NumberAnimation { duration: 145; easing.type: Easing.OutCubic }
+            }
+        }
+    }
     component Key: ActionButton {
         id: key
         required property string label
@@ -333,6 +355,18 @@ ShellRoot {
         readonly property bool atRest: layoutPhase==="idle" || layoutPhase==="sent"
         readonly property bool capturing: view.phase==="recording"
         readonly property bool reviewing: view.phase==="review" || view.phase==="error"
+        readonly property bool rolling: capturing && app.prefs.preview==="rolling"
+        // Always derive the tail from the current snapshot. A commit moves words
+        // from partial to pending to sent and must never append a second copy.
+        readonly property string recent: {
+            if (!rolling) return ""
+            // Trim in chunks so new words keep advancing the measured width
+            // even with a monospace font in long sessions.
+            const length=view.sent.length+view.pending.length+view.partial.length
+            const keep=96+length%96
+            return (view.sent.slice(-keep)+view.pending.slice(-keep)+view.partial.slice(-keep)).slice(-keep).trim()
+        }
+        readonly property bool compactStream: rolling && !app.expanded && !!recent
         readonly property bool hasText: app.showWords && !!(view.pending || view.partial || (app.full && view.sent))
         function freeze() {
             if (app.shown && !outgoing)
@@ -355,7 +389,7 @@ ShellRoot {
         readonly property real offset: (anchors.top ? -1 : 1)*(1-progress)*height
         readonly property int hit: Math.max(44, look.body * 3)
         readonly property int pad: Math.ceil(look.pad / 3)
-        readonly property bool details: app.expanded || panel.hasText || !!app.issue || !app.ready
+        readonly property bool details: app.expanded || compactStream || panel.hasText || !!app.issue || !app.ready
             || app.phase==="starting" || app.copied || (settingsWindow.visible && panel.atRest)
         // A layer resize can trigger an animation of the entire window. Hold
         // its footprint between commits, leaving the empty area click-through.
@@ -411,44 +445,61 @@ ShellRoot {
                     id: controls
                     width: actions.width
                     spacing: Math.ceil(look.gap / 3)
-                    Label {
-                        id: clockLabel
-                        visible: panel.capturing
-                        width: parent.width
-                        horizontalAlignment: Text.AlignHCenter
-                        text: String(Math.floor(app.elapsed/60)).padStart(2,"0")+":"+String(app.elapsed%60).padStart(2,"0")
-                        font.pixelSize: look.small
-                        fontSizeMode: Text.HorizontalFit
-                        minimumPixelSize: 8
-                        wrapMode: Text.NoWrap
-                        Accessible.name: "Recording time "+text
-                    }
                     Item {
-                        id: wave
                         visible: panel.capturing
                         width: parent.width
-                        height: 9
-                        readonly property int count: 11
-                        readonly property color ink: app.held ? look.warn : look.success
-                        Accessible.role: Accessible.Indicator
-                        Accessible.name: app.held ? "Microphone · insert held" : "Microphone · live"
-                        Repeater {
-                            model: wave.count
-                            Rectangle {
-                                required property int index
-                                readonly property real level: app.levels[index+app.levels.length-wave.count] ?? 0
-                                x: Math.round((wave.width-(wave.count*4-2))/2)+index*4
-                                anchors.verticalCenter: parent.verticalCenter
-                                width: 2
-                                height: 2+Math.round((wave.height-2)*level/100)
-                                radius: 1
-                                color: wave.ink
-                                opacity: level>0 ? 1 : 0.45
-                                Behavior on height {
-                                    enabled: !look.reducedMotion
-                                    NumberAnimation { duration: 70; easing.type: Easing.OutQuad }
+                        height: instruments.implicitHeight
+                        Column {
+                            id: instruments
+                            width: panel.hit
+                            spacing: controls.spacing
+                            Label {
+                                id: clockLabel
+                                width: parent.width
+                                horizontalAlignment: Text.AlignHCenter
+                                text: String(Math.floor(app.elapsed/60)).padStart(2,"0")+":"+String(app.elapsed%60).padStart(2,"0")
+                                font.pixelSize: look.small
+                                fontSizeMode: Text.HorizontalFit
+                                minimumPixelSize: 8
+                                wrapMode: Text.NoWrap
+                                Accessible.name: "Recording time "+text
+                            }
+                            Item {
+                                id: wave
+                                width: parent.width
+                                height: 9
+                                readonly property int count: 11
+                                readonly property color ink: app.held ? look.warn : look.success
+                                Accessible.role: Accessible.Indicator
+                                Accessible.name: app.held ? "Microphone · insert held" : "Microphone · live"
+                                Repeater {
+                                    model: wave.count
+                                    Rectangle {
+                                        required property int index
+                                        readonly property real level: app.levels[index+app.levels.length-wave.count] ?? 0
+                                        x: Math.round((wave.width-(wave.count*4-2))/2)+index*4
+                                        anchors.verticalCenter: parent.verticalCenter
+                                        width: 2
+                                        height: 2+Math.round((wave.height-2)*level/100)
+                                        radius: 1
+                                        color: wave.ink
+                                        opacity: level>0 ? 1 : 0.45
+                                        Behavior on height {
+                                            enabled: !look.reducedMotion
+                                            NumberAnimation { duration: 70; easing.type: Easing.OutQuad }
+                                        }
+                                    }
                                 }
                             }
+                        }
+                        RunningText {
+                            id: headerLine
+                            visible: panel.rolling && app.expanded && !!panel.recent
+                            size: look.body
+                            anchors.left: instruments.right
+                            anchors.leftMargin: look.gap
+                            anchors.right: parent.right
+                            height: parent.height
                         }
                     }
                     Key {
@@ -515,6 +566,7 @@ ShellRoot {
                         onClicked: if (enabled) app.send("go-to")
                     }
                     Key {
+                        id: moreKey
                         symbol: "more"
                         label: app.expanded ? "Less" : "More"
                         onClicked: app.expanded=!app.expanded
@@ -543,7 +595,7 @@ ShellRoot {
             }
             opacity: reveal*(app.shown ? 1 : panel.progress)
             x: panel.anchors.left ? bar.width+look.gap*reveal : look.gap*(1-reveal)
-            y: (panel.anchors.top ? 0 : panel.height-height)+panel.offset
+            y: panel.compactStream ? bar.y : (panel.anchors.top ? 0 : panel.height-height)+panel.offset
             width: Math.max(0, panel.width-bar.width-look.gap)
             implicitHeight: content.implicitHeight + 2*panel.pad + borderTop + borderBottom
             height: Math.min(panel.height, implicitHeight)
@@ -590,12 +642,20 @@ ShellRoot {
                         color: look.accent
                     }
                     Item {
-                        visible: panel.hasText
+                        visible: panel.compactStream || panel.hasText
                         width: parent.width
-                        height: Math.max(hidePreview.height,transcript.height)
+                        height: panel.compactStream ? hidePreview.height : Math.max(hidePreview.height,transcript.height)
+                        RunningText {
+                            id: compactLine
+                            visible: panel.compactStream
+                            size: Math.max(9,Math.min(look.small,look.body-1))
+                            anchors.left: parent.left
+                            anchors.right: hidePreview.left
+                            height: parent.height
+                        }
                         Flickable {
                             id: transcript
-                            visible: panel.hasText
+                            visible: panel.hasText && !panel.compactStream
                             width: Math.max(0,parent.width-hidePreview.width)
                             anchors.verticalCenter: parent.verticalCenter
                             height: Math.min(words.implicitHeight, app.expanded ? Math.round(panel.screen.height*0.32) : Math.ceil(look.body*3.2))

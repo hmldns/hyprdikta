@@ -80,7 +80,7 @@ FloatingWindow {
                     theme: window.theme
                     width: parent.width
                     label: "Transcript preview"
-                    options: [{value:"pending", label:"Pending only"}, {value:"full", label:"Full transcript"}, {value:"off", label:"Off"}]
+                    options: [{value:"pending", label:"Pending only"}, {value:"rolling", label:"Rolling"}, {value:"full", label:"Full transcript"}, {value:"off", label:"Off"}]
                     value: window.settings.preview
                     onChanged: value => window.change("preview",value)
                 }

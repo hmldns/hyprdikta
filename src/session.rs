@@ -34,6 +34,7 @@ pub enum Dock {
 pub enum Preview {
     #[default]
     Pending,
+    Rolling,
     Full,
     Off,
 }
