@@ -1,0 +1,214 @@
+#!/usr/bin/env python3
+"""Test the release service with the local fixture and private desktop doubles."""
+
+import argparse
+import json
+import os
+import socket
+import subprocess
+import tempfile
+import time
+from pathlib import Path
+
+root = Path(__file__).resolve().parents[1]
+parser = argparse.ArgumentParser()
+parser.add_argument("--long", action="store_true")
+args = parser.parse_args()
+with tempfile.TemporaryDirectory(prefix="hd-test.", dir="/tmp") as work:
+    tmp = Path(work)
+
+    def executable(name, source):
+        file = tmp / name
+        file.write_text("#!/bin/sh\nset -eu\n" + source)
+        file.chmod(0o700)
+
+    executable(
+        "hyprctl",
+        """if [ "$2" = clients ]; then echo '[]'; else cat "$HOME/window"; fi """,
+    )
+    executable("wtype", """cat >>"$HOME/typed" """)
+    (tmp / "window").write_text(
+        json.dumps(
+            {
+                "address": "0x1",
+                "pid": os.getpid(),
+                "mapped": True,
+                "class": "editor",
+                "stableId": "original",
+            }
+        )
+    )
+    env = dict(
+        os.environ,
+        XDG_RUNTIME_DIR=work,
+        HOME=work,
+        XDG_CONFIG_HOME=work,
+        WAYLAND_DISPLAY=work + "/wayland-test",
+        PATH=f"{tmp}:{root}/tests:/usr/bin",
+        HYPRDIKTA_FIXTURE=str(root / "spikes/tinyasr/assets/jfk.wav"),
+    )
+    t = time.monotonic()
+    proc = subprocess.Popen(
+        [root / "target/release/hyprdikta", root / "spikes/tinyasr/assets"], env=env
+    )
+    try:
+        path = str(tmp / "hyprdikta/v1.sock")
+        for _ in range(100):
+            if os.path.exists(path):
+                break
+            time.sleep(0.025)
+        assert (os.stat(path).st_mode & 0o777) == 0o600
+
+        def connect():
+            s = socket.socket(socket.AF_UNIX)
+            s.settimeout(8)
+            s.connect(path)
+            return s, s.makefile("rb")
+
+        client, stream = connect()
+        generation = 0
+
+        def receive():
+            global state, session
+            state = json.loads(stream.readline())
+            session = state["session"]
+
+        def send(action, **params):
+            global generation
+            generation += 1
+            data = {
+                "version": 1,
+                "request": generation,
+                "id": session["id"],
+                "action": action,
+            }
+            data.update(params)
+            client.sendall((json.dumps(data) + "\n").encode())
+
+        def until(test, limit=10):
+            deadline = time.monotonic() + limit
+            while time.monotonic() < deadline:
+                receive()
+                if test():
+                    return
+            raise AssertionError(session["phase"])
+
+        receive()
+        print("cold service ms", round((time.monotonic() - t) * 1000), flush=True)
+        send(
+            "configure",
+            settings={"language": "uk", "dock": "top-right", "keepOpen": True},
+        )
+        receive()
+        assert state["settings"]["language"] == "uk"
+        client.close()
+        stream.close()
+        client, stream = connect()
+        receive()
+        assert (
+            state["settings"]["dock"] == "top-right" and state["settings"]["keepOpen"]
+        )
+        send("configure", settings={"language": "en"})
+        receive()
+        t = time.monotonic()
+        send("start")
+        until(lambda: session["phase"] == "recording")
+        print("warm start ms", round((time.monotonic() - t) * 1000), flush=True)
+        send("cancel")
+        until(lambda: session["phase"] == "idle")
+        send("start", id=1)
+        receive()
+        assert session["phase"] == "idle"
+        time.sleep(0.2)
+        (tmp / "fail").touch()
+        send("start")
+        until(lambda: session["phase"] == "error")
+        assert session["error"] and not (tmp / "typed").exists()
+        (tmp / "fail").unlink()
+        send("cancel")
+        receive()
+        if args.long:
+            (tmp / "long").touch()
+        t = time.monotonic()
+        send("start")
+        until(lambda: session["partial"])
+        print("first partial ms", round((time.monotonic() - t) * 1000), flush=True)
+        until(lambda: session["pending"])
+        print("first commit ms", round((time.monotonic() - t) * 1000), flush=True)
+        assert session["phase"] == "recording" and not session["armed"]
+        if args.long:
+            client.settimeout(75)
+            until(lambda: session["pending"].count("fellow Americans") >= 2, 80)
+            elapsed = time.monotonic() - t
+            print(
+                "speech after silence and second utterance at",
+                round(elapsed, 1),
+                "s",
+                flush=True,
+            )
+            assert elapsed > 60 and session["phase"] == "recording"
+        t = time.monotonic()
+        send("stop-only")
+        until(lambda: session["phase"] == "review")
+        print("stop to final ms", round((time.monotonic() - t) * 1000), flush=True)
+        expected = session["pending"]
+        assert not (tmp / "typed").exists()
+        send("insert")
+        send("insert")
+        until(lambda: session["phase"] == "sent")
+        receive()
+        assert (tmp / "typed").read_text() == expected
+        send("start")
+        until(lambda: session["phase"] == "recording")
+        client.close()
+        stream.close()
+        time.sleep(0.2)
+        client, stream = connect()
+        receive()
+        assert session["phase"] == "idle" and not session["pending"]
+        # Inject a partial write followed by a failure. No future request may replay it.
+        previous = (tmp / "typed").read_text()
+        executable("wtype", 'head -c 1 >>"$HOME/typed"\nexit 1')
+        send("start")
+        until(lambda: session["pending"])
+        send("stop")
+        until(lambda: session["phase"] == "review")
+        send("insert")
+        until(lambda: session["phase"] == "error")
+        assert session["uncertain"] and session["pending"]
+        for action in ("insert", "check", "go-to"):
+            send(action)
+            receive()
+        assert (tmp / "typed").read_text() == previous + "A"
+        send("cancel")
+        until(lambda: session["phase"] == "idle")
+        send("start")
+        until(lambda: session["pending"])
+        # Change preferences without releasing the current review session.
+        send("configure", settings={"live": True, "language": "ru", "preview": "off"})
+        until(lambda: state["settings"]["language"] == "ru")
+        assert session["pending"] and not session["armed"]
+        (tmp / "window").write_text("{}")
+        send("check")
+        until(lambda: session["phase"] == "error")
+        assert state["location"] == "closed" and session["pending"]
+        assert (tmp / "typed").read_text() == previous + "A"
+        print(
+            "Partial write, replay prevention, in-session settings and closed target passed."
+        )
+        print(
+            "one service PID",
+            proc.pid,
+            "RSS",
+            next(
+                s.strip()
+                for s in Path(f"/proc/{proc.pid}/status").read_text().splitlines()
+                if s.startswith("VmRSS")
+            ),
+        )
+        print(
+            "Settings, stale request, microphone failure, manual insertion, duplicate insert and owner loss passed."
+        )
+    finally:
+        proc.terminate()
+        proc.wait(timeout=3)

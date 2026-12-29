@@ -1,0 +1,254 @@
+//! A provider can change its preview freely. Only a new, finalized suffix can leave here.
+use serde::{Deserialize, Serialize};
+use std::sync::Arc;
+use std::sync::atomic::{AtomicU8, Ordering};
+
+#[derive(Default, Debug, Clone, Copy, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Language {
+    #[default]
+    En,
+    Ru,
+    Uk,
+}
+impl Language {
+    pub fn code(self) -> &'static str {
+        match self {
+            Self::En => "en",
+            Self::Ru => "ru",
+            Self::Uk => "uk",
+        }
+    }
+}
+#[derive(Default, Debug, Clone, Copy, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum Dock {
+    #[default]
+    BottomLeft,
+    BottomRight,
+    TopLeft,
+    TopRight,
+}
+#[derive(Default, Debug, Clone, Copy, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Preview {
+    #[default]
+    Pending,
+    Full,
+    Off,
+}
+#[derive(Debug, Clone, Copy, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields, rename_all = "camelCase")]
+pub struct Settings {
+    pub language: Language,
+    pub live: bool,
+    pub immediate: bool,
+    pub keep_open: bool,
+    pub preview: Preview,
+    pub dock: Dock,
+    pub swipe: bool,
+}
+impl Default for Settings {
+    fn default() -> Self {
+        Self {
+            language: Language::En,
+            live: true,
+            immediate: true,
+            keep_open: false,
+            preview: Preview::Pending,
+            dock: Dock::BottomLeft,
+            swipe: true,
+        }
+    }
+}
+
+#[derive(Default, Debug, Clone, Copy, PartialEq, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Phase {
+    #[default]
+    Idle,
+    Starting,
+    Recording,
+    Finishing,
+    Waiting,
+    Review,
+    Sent,
+    Error,
+}
+#[derive(Debug)]
+pub enum Recognition {
+    Started,
+    Partial(String),
+    Commit(String),
+    Replace(String),
+    Finished,
+    Failed(&'static str),
+}
+
+#[derive(Clone, Default)]
+pub struct Control(Arc<AtomicU8>);
+impl Control {
+    pub fn finish(&self) {
+        self.0.fetch_max(1, Ordering::Release);
+    }
+    pub fn cancel(&self) {
+        self.0.store(2, Ordering::Release);
+    }
+    pub fn stopping(&self) -> bool {
+        self.0.load(Ordering::Acquire) > 0
+    }
+    pub fn cancelled(&self) -> bool {
+        self.0.load(Ordering::Acquire) == 2
+    }
+}
+
+#[derive(Default, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Session {
+    pub id: u64,
+    pub phase: Phase,
+    pub armed: bool,
+    pub sent: String,
+    pub pending: String,
+    pub partial: String,
+    pub error: String,
+    pub uncertain: bool,
+    #[serde(skip)]
+    pub control: Control,
+}
+impl Session {
+    pub fn new(id: u64, live: bool) -> Self {
+        Self {
+            id,
+            phase: Phase::Starting,
+            armed: live,
+            ..Default::default()
+        }
+    }
+    pub fn capturing(&self) -> bool {
+        matches!(
+            self.phase,
+            Phase::Starting | Phase::Recording | Phase::Finishing
+        )
+    }
+    pub fn stop(&mut self, insert: bool) {
+        if self.capturing() {
+            self.armed &= insert;
+            self.phase = Phase::Finishing;
+            self.control.finish()
+        }
+    }
+    pub fn fail(&mut self, reason: &str) {
+        self.control.cancel();
+        self.phase = Phase::Error;
+        self.armed = false;
+        self.error = reason.into();
+    }
+    pub fn event(&mut self, event: Recognition) {
+        if !self.capturing() || self.control.cancelled() {
+            return;
+        }
+        match event {
+            Recognition::Started if self.phase == Phase::Starting => self.phase = Phase::Recording,
+            Recognition::Started => (),
+            Recognition::Partial(text) => self.partial = text,
+            Recognition::Commit(delta) => {
+                self.pending.push_str(&delta);
+                self.partial.clear();
+            }
+            Recognition::Replace(text) => {
+                self.partial.clear();
+                if let Some(rest) = text.strip_prefix(&self.sent) {
+                    self.pending = rest.into()
+                } else {
+                    self.uncertain = true;
+                    self.pending = text;
+                    self.fail("Final text revises words already sent. Check the destination before copying the revised transcript.")
+                }
+            }
+            Recognition::Finished => {
+                self.partial.clear();
+                if self.pending.is_empty() && self.sent.is_empty() {
+                    self.fail("No speech detected. Check the default microphone and try again.")
+                } else {
+                    self.settle()
+                }
+            }
+            Recognition::Failed(reason) => self.fail(reason),
+        }
+    }
+    pub fn settle(&mut self) {
+        self.phase = if self.pending.is_empty() {
+            self.armed = false;
+            Phase::Sent
+        } else if self.armed {
+            Phase::Waiting
+        } else {
+            Phase::Review
+        }
+    }
+    pub fn delivered(&mut self) {
+        self.sent.push_str(&self.pending);
+        self.pending.clear();
+        if !self.capturing() {
+            self.settle()
+        }
+    }
+    pub fn ready_to_send(&self) -> bool {
+        self.armed && !self.pending.is_empty() && !self.uncertain
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use Recognition::*;
+    #[test]
+    fn provisional_and_flush() {
+        let mut s = Session::new(1, true);
+        s.event(Started);
+        s.event(Partial("wrong".into()));
+        assert!(!s.ready_to_send());
+        s.event(Commit("你好".into()));
+        s.delivered();
+        s.event(Partial(" test".into()));
+        s.stop(false);
+        s.event(Commit(" café".into()));
+        s.event(Finished);
+        assert_eq!(
+            (&*s.sent, &*s.pending, s.phase),
+            ("你好", " café", Phase::Review)
+        );
+        assert!(!s.ready_to_send());
+    }
+    #[test]
+    fn wait_then_deliver_once() {
+        let mut s = Session::new(4, true);
+        s.event(Commit("A".into()));
+        s.stop(true);
+        s.event(Commit(" B".into()));
+        s.event(Finished);
+        assert_eq!(s.phase, Phase::Waiting);
+        assert!(s.ready_to_send());
+        s.delivered();
+        s.event(Commit(" B".into()));
+        s.event(Finished);
+        assert_eq!(s.sent, "A B");
+        assert_eq!(s.phase, Phase::Sent);
+        assert!(!s.ready_to_send());
+    }
+    #[test]
+    fn cancellation_and_replacement() {
+        let mut s = Session::new(1, true);
+        s.event(Commit("one".into()));
+        s.delivered();
+        s.event(Replace("two".into()));
+        assert!(s.uncertain && !s.ready_to_send());
+        s.event(Finished);
+        assert_eq!(s.phase, Phase::Error);
+        let mut next = Session::new(2, true);
+        next.control.cancel();
+        next.event(Commit("late".into()));
+        assert!(next.pending.is_empty());
+    }
+}

@@ -1,0 +1,185 @@
+use crate::session::{Control, Language, Recognition};
+use std::{
+    io::{self, Read},
+    os::fd::AsRawFd,
+    path::PathBuf,
+    process::{Child, Command, Stdio},
+    sync::mpsc::{self, SyncSender},
+    thread,
+    time::{Duration, Instant},
+};
+use tinyasr::{Event, Models, Options, Session, Word};
+
+pub struct Request {
+    pub language: Language,
+    pub control: Control,
+    pub events: SyncSender<Recognition>,
+}
+
+// The worker owns the models throughout its lifetime. No borrowed Session crosses threads.
+pub fn worker(folder: PathBuf) -> Result<SyncSender<Request>, String> {
+    let (tx, rx) = mpsc::sync_channel::<Request>(1);
+    let (ready, start) = mpsc::channel();
+    thread::spawn(move || {
+        let Ok(mut models) =
+            Models::load_file(folder.join("en-ru-uk.tzf"), folder.join("silero_vad.onnx"))
+        else {
+            return;
+        };
+        models.set_threads(2);
+        if ready.send(()).is_err() {
+            return;
+        }
+        for request in rx {
+            if request.control.cancelled() {
+                continue;
+            }
+            let result = capture(&models, &request);
+            if !request.control.cancelled() {
+                let _ = request.events.send(match result {
+                    Ok(()) => Recognition::Finished,
+                    Err(e) => Recognition::Failed(e),
+                });
+            }
+        }
+    });
+    start
+        .recv()
+        .map_err(|_| "TinyASR model loading failed. Verify the installation.")?;
+    Ok(tx)
+}
+fn words(mut has_prefix: bool, groups: impl Iterator<Item = Word>) -> String {
+    let mut text = String::new();
+    for word in groups {
+        if has_prefix && !word.join {
+            text.push(' ')
+        }
+        text.push_str(&word.text);
+        has_prefix = true;
+    }
+    text
+}
+struct Microphone(Child);
+impl Drop for Microphone {
+    fn drop(&mut self) {
+        let _ = self.0.kill();
+        let _ = self.0.wait();
+    }
+}
+const MIC: &str = "Capture stopped unexpectedly. Check the system microphone and PipeWire.";
+fn capture(models: &Models, req: &Request) -> Result<(), &'static str> {
+    let start = Instant::now();
+    let mut session = Session::new(
+        models,
+        req.language.code(),
+        Options {
+            beam: 4,
+            clock: Some(Box::new(move || start.elapsed().as_secs_f64())),
+            ..Default::default()
+        },
+    )
+    .map_err(|_| "Unsupported language for this model.")?;
+    let mut mic = Microphone(
+        Command::new("pw-record")
+            .args([
+                "--raw",
+                "--rate",
+                "16000",
+                "--channels",
+                "1",
+                "--latency",
+                "40ms",
+                "--format",
+                "s16",
+                "-",
+            ])
+            .stdin(Stdio::null())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::null())
+            .spawn()
+            .map_err(|_| MIC)?,
+    );
+    let mut pipe = mic.0.stdout.take().unwrap();
+    let mut has_prefix = false;
+    let mut handle = |event| {
+        let update = match event {
+            Event::Commit(w) => {
+                let delta = words(has_prefix, w.into_iter());
+                has_prefix |= !delta.is_empty();
+                Recognition::Commit(delta)
+            }
+            Event::Partial { open, tail } => {
+                Recognition::Partial(words(has_prefix, open.into_iter().chain(tail)))
+            }
+            Event::Replace(w) => Recognition::Replace(words(false, w.into_iter())),
+            Event::Eou { .. } => return Ok(()),
+        };
+        req.events.send(update).map_err(|_| MIC)
+    };
+    let mut stopping = None;
+    let mut last_data = start;
+    let mut started = false;
+    let mut buffer = [0u8; 1280];
+    let mut spare = 0;
+    loop {
+        if req.control.cancelled() {
+            return Ok(());
+        }
+        if req.control.stopping() && stopping.is_none() {
+            // Signal only this owned, unreaped child. Drain its remaining PCM before finish.
+            unsafe {
+                libc::kill(mic.0.id() as i32, libc::SIGTERM);
+            }
+            stopping = Some(Instant::now());
+        }
+        if stopping.is_some_and(|t| t.elapsed() > Duration::from_secs(3))
+            || last_data.elapsed() > Duration::from_secs(5)
+        {
+            return Err(MIC);
+        }
+        let mut fd = libc::pollfd {
+            fd: pipe.as_raw_fd(),
+            events: libc::POLLIN,
+            revents: 0,
+        };
+        // poll gets a live descriptor and a single writable pollfd.
+        let n = unsafe { libc::poll(&mut fd, 1, 25) };
+        if n == 0 {
+            continue;
+        }
+        if n < 0 {
+            if io::Error::last_os_error().kind() == io::ErrorKind::Interrupted {
+                continue;
+            }
+            return Err(MIC);
+        }
+        let n = pipe.read(&mut buffer[spare..]).map_err(|_| MIC)?;
+        if n == 0 {
+            if stopping.is_none() || spare != 0 {
+                return Err(MIC);
+            }
+            break;
+        }
+        last_data = Instant::now();
+        if !started {
+            req.events.send(Recognition::Started).map_err(|_| MIC)?;
+            started = true
+        }
+        let total = n + spare;
+        let mut samples = [0.0; 640];
+        for (sample, pair) in samples.iter_mut().zip(buffer[..total].chunks_exact(2)) {
+            *sample = i16::from_le_bytes([pair[0], pair[1]]) as f32 / 32768.;
+        }
+        spare = total % 2;
+        if spare != 0 {
+            buffer[0] = buffer[total - 1]
+        }
+        for e in session.push(&samples[..total / 2]) {
+            handle(e)?
+        }
+    }
+    for e in session.finish() {
+        handle(e)?
+    }
+    Ok(())
+}
