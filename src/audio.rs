@@ -4,13 +4,40 @@ use std::{
     os::fd::AsRawFd,
     path::PathBuf,
     process::{Child, Command, Stdio},
-    sync::mpsc::{self, SyncSender},
+    sync::{
+        Arc,
+        atomic::{AtomicU8, Ordering},
+        mpsc::{self, SyncSender},
+    },
     thread,
     time::{Duration, Instant},
 };
 use tinyasr::{Event, Models, Options, Session, Word};
 
+// Only the loudest block since the last display update matters. This never
+// occupies the recognition queue or blocks audio capture on the UI.
+#[derive(Clone, Default)]
+pub struct Meter(Arc<AtomicU8>);
+
+impl Meter {
+    fn observe(&self, samples: &[f32]) {
+        if samples.is_empty() {
+            return;
+        }
+        let power = samples.iter().map(|x| x * x).sum::<f32>() / samples.len() as f32;
+        // Compress -60 to -12 dBFS into the useful range of a tiny display.
+        let level = ((10.0 * power.log10() + 60.0) / 48.0).clamp(0.0, 1.0);
+        self.0
+            .fetch_max((level * 100.0).round() as u8, Ordering::Relaxed);
+    }
+
+    pub fn take(&self) -> u8 {
+        self.0.swap(0, Ordering::Relaxed)
+    }
+}
+
 pub struct Request {
+    pub meter: Option<Meter>,
     pub language: Language,
     pub control: Control,
     pub events: SyncSender<Recognition>,
@@ -174,7 +201,11 @@ fn capture(models: &Models, req: &Request) -> Result<(), &'static str> {
         if spare != 0 {
             buffer[0] = buffer[total - 1]
         }
-        for e in session.push(&samples[..total / 2]) {
+        let block = &samples[..total / 2];
+        if let Some(meter) = &req.meter {
+            meter.observe(block);
+        }
+        for e in session.push(block) {
             handle(e)?
         }
     }
@@ -182,4 +213,26 @@ fn capture(models: &Models, req: &Request) -> Result<(), &'static str> {
         handle(e)?
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::Meter;
+
+    #[test]
+    fn meter_tracks_audio_and_resets_between_frames() {
+        let meter = Meter::default();
+        meter.observe(&[]);
+        meter.observe(&[0.0, 0.0]);
+        assert_eq!(meter.take(), 0);
+        meter.observe(&[-0.01, 0.01]);
+        let quiet = meter.take();
+        meter.observe(&[0.1, -0.1]);
+        meter.observe(&[0.0]);
+        let loud = meter.take();
+        assert!(0 < quiet && quiet < loud && loud < 100);
+        assert_eq!(meter.take(), 0);
+        meter.observe(&[-1.0, 1.0]);
+        assert_eq!(meter.take(), 100);
+    }
 }

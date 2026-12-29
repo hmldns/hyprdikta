@@ -40,6 +40,8 @@ struct Command {
     id: u64,
     request: u64,
     action: Action,
+    #[serde(default)]
+    meter: bool,
     settings: Option<Settings>,
 }
 
@@ -127,6 +129,7 @@ struct Controller {
     state: State,
     worker: SyncSender<audio::Request>,
     events: Option<Receiver<session::Recognition>>,
+    meter: Option<audio::Meter>,
     preferences: PathBuf,
     enter: Option<target::EnterGuard>,
 }
@@ -171,9 +174,11 @@ impl Controller {
                 state.location = Location::Here;
                 let (tx, rx) = mpsc::sync_channel(64);
                 self.events = Some(rx);
+                self.meter = cmd.meter.then(audio::Meter::default);
                 if self
                     .worker
                     .try_send(audio::Request {
+                        meter: self.meter.clone(),
                         language: state.settings.language,
                         control: s.control.clone(),
                         events: tx,
@@ -266,6 +271,7 @@ impl Controller {
         let commands = commands(stream.try_clone()?);
         self.state.snapshot(&mut stream)?;
         let mut checked = Instant::now();
+        let mut metered = Instant::now();
         loop {
             use mpsc::RecvTimeoutError::*;
             let busy = self.events.is_some() || self.state.session.phase == Phase::Waiting;
@@ -310,6 +316,17 @@ impl Controller {
                     }
                     _ => (),
                 }
+            }
+            // Optional display samples are independent of transcript sequence numbers.
+            if let Some(meter) = &self.meter
+                && self.state.session.phase == Phase::Recording
+                && metered.elapsed() >= Duration::from_millis(80)
+            {
+                let frame = serde_json::json!({
+                    "version": VERSION, "id": self.state.session.id, "level": meter.take()
+                });
+                stream.write_all(format!("{frame}\n").as_bytes())?;
+                metered = Instant::now();
             }
             if self.state.session.ready_to_send() && checked.elapsed() >= Duration::from_millis(300)
             {
@@ -372,6 +389,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             state,
             worker: worker.clone(),
             events: None,
+            meter: None,
             preferences: preferences.clone(),
             enter: None,
         };

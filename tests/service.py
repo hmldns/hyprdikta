@@ -68,9 +68,18 @@ with tempfile.TemporaryDirectory(prefix="hd-test.", dir="/tmp") as work:
         client, stream = connect()
         generation = 0
 
+        levels = []
+
         def receive():
             global state, session
-            state = json.loads(stream.readline())
+            while True:
+                frame = json.loads(stream.readline())
+                if "level" not in frame:
+                    state = frame
+                    break
+                assert session["phase"] == "recording" and frame["id"] == session["id"]
+                assert set(frame) == {"version", "id", "level"} and 0 <= frame["level"] <= 100
+                levels.append(frame["level"])
             session = state["session"]
 
         def send(action, **params):
@@ -132,12 +141,14 @@ with tempfile.TemporaryDirectory(prefix="hd-test.", dir="/tmp") as work:
         if args.long:
             (tmp / "long").touch()
         t = time.monotonic()
-        send("start")
+        assert not levels
+        send("start", meter=True)
         until(lambda: session["partial"])
         print("first partial ms", round((time.monotonic() - t) * 1000), flush=True)
         until(lambda: session["pending"])
         print("first commit ms", round((time.monotonic() - t) * 1000), flush=True)
         assert session["phase"] == "recording" and not session["armed"]
+        assert len(set(levels)) > 1 and max(levels) > 0
         send("stop-enter")
         until(lambda: state["request"] == generation)
         assert session["phase"] == "recording" and not (tmp / "typed").exists()
