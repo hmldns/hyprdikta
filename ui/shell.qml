@@ -48,6 +48,7 @@ ShellRoot {
     // Measure from the first audio block. The refresh interval never counts as elapsed time.
     property double captureStart: 0
     property int elapsed: 0
+    property var levels: []
     Timer {
         interval: 250
         repeat: true
@@ -69,7 +70,7 @@ ShellRoot {
     onCanFadeChanged: wakeToolbar()
     onLocationChanged: wakeToolbar()
     onRecordingChanged: {
-        if (recording) { captureStart=Date.now(); elapsed=0 }
+        if (recording) { captureStart=Date.now(); elapsed=0; levels=[] }
         wakeToolbar()
     }
     Timer {
@@ -92,6 +93,7 @@ ShellRoot {
     function send(action, settings) {
         if (!ready) return
         const msg = {version:1, id:session.id, request:++serial, action:action}
+        if (action==="start") msg.meter=true
         if (settings) msg.settings=settings
         socket.write(JSON.stringify(msg)+"\n")
         socket.flush()
@@ -134,7 +136,13 @@ ShellRoot {
     }
     function receive(line) {
         const next=JSON.parse(line)
-        if (next.version!==1 || (snapshot && next.sequence<=snapshot.sequence)) return
+        if (next.version!==1) return
+        if (next.level!==undefined) {
+            if (recording && next.id===session.id)
+                levels=levels.slice(1-wave.count).concat(next.level)
+            return
+        }
+        if (snapshot && next.sequence<=snapshot.sequence) return
         const prev=phase
         // Keep the service state current while the last visible layout slides out.
         if (next.session.phase==="finishing" || next.session.phase==="sent")
@@ -199,6 +207,8 @@ ShellRoot {
         function metrics(): string {
             return JSON.stringify({phase:app.phase, shown:app.shown, settings:settingsWindow.visible,
                 location:app.location, marker:marker.bounds, sent:app.session.sent.length,
+                waveform:wave.visible, waveformInk:String(wave.ink),
+                signalPeak:wave.visible ? Math.max(0,...app.levels) : 0,
                 toolbarOpacity:bar.opacity, fadeIdle:app.prefs.fadeIdle, fadeDelay:app.prefs.fadeDelay,
                 transparency:app.prefs.transparency, canSubmit:submitKey.enabled, submitX:submitKey.mapToItem(null,22,22).x, submitY:submitKey.mapToItem(null,22,22).y,
                 seconds:app.elapsed, timer:clockLabel.visible, canReturn:returnKey.enabled, targetInk:String(returnKey.tint),
@@ -378,7 +388,7 @@ ShellRoot {
             layer.enabled: opacity<1
             Behavior on idleOpacity {
                 enabled: !look.reducedMotion
-                NumberAnimation { duration: app.faded ? 550 : 70; easing.type: Easing.InOutQuad }
+                NumberAnimation { duration: app.faded ? 1100 : 70; easing.type: Easing.InOutQuad }
             }
             Activity {}
             x: panel.anchors.left ? 0 : panel.width-width
@@ -412,6 +422,34 @@ ShellRoot {
                         minimumPixelSize: 8
                         wrapMode: Text.NoWrap
                         Accessible.name: "Recording time "+text
+                    }
+                    Item {
+                        id: wave
+                        visible: panel.capturing
+                        width: parent.width
+                        height: 9
+                        readonly property int count: 11
+                        readonly property color ink: app.held ? look.warn : look.success
+                        Accessible.role: Accessible.Indicator
+                        Accessible.name: app.held ? "Microphone · insert held" : "Microphone · live"
+                        Repeater {
+                            model: wave.count
+                            Rectangle {
+                                required property int index
+                                readonly property real level: app.levels[index+app.levels.length-wave.count] ?? 0
+                                x: Math.round((wave.width-(wave.count*4-2))/2)+index*4
+                                anchors.verticalCenter: parent.verticalCenter
+                                width: 2
+                                height: 2+Math.round((wave.height-2)*level/100)
+                                radius: 1
+                                color: wave.ink
+                                opacity: level>0 ? 1 : 0.45
+                                Behavior on height {
+                                    enabled: !look.reducedMotion
+                                    NumberAnimation { duration: 70; easing.type: Easing.OutQuad }
+                                }
+                            }
+                        }
                     }
                     Key {
                         visible: panel.atRest

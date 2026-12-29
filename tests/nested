@@ -113,10 +113,11 @@ echo "Stop & Enter finalized words before one Return."
 sleep .25
 # Test the actual Hyprland global dispatcher, then the two press/stop semantics.
 hyprctl dispatch 'hl.dsp.global("hyprdikta:activate")'
-wait_for '.phase=="recording" and .timer and .panelHeight<330 and (.canReturn|not) and .canSubmit and .preview and .partial>0 and .marker!=""'
+wait_for '.phase=="recording" and .timer and .waveform and .signalPeak>0 and .panelHeight<340 and (.canReturn|not) and .canSubmit and .preview and .partial>0 and .marker!=""'
 ipc metrics
 [[ ! -s $work/typed ]] || { echo "Unexpected terminal input before first commit"; exit 1; }
 if [[ -n ${HD_INSPECT:-} ]]; then grim "$work/recording.png"; fi
+liveInk=$(ipc metrics | jq -r .waveformInk)
 size=$(ipc metrics | jq -c '[.panelWidth,.panelHeight]')
 if [[ -f "$panel/Commons/qmldir" ]]; then
     echo -e '[font]\nbase-size=12' > "$HOME/.config/omarchy/shell.toml"
@@ -150,6 +151,7 @@ wait_for '.phase=="recording"'
 hyprctl dispatch "hl.dsp.focus({ window = \"pid:$other\" })"
 wait_for '.location=="away" and .queued>0'
 # The small preview cross must change only visibility, even while away.
+wait_for ".waveform and .waveformInk!=\"$liveInk\""
 wait_for '.canReturn and .preview and .previewMode=="pending" and .hideY<.panelHeight-20'
 sleep .2
 if [[ -n ${HD_INSPECT:-} ]]; then grim "$work/away.png"; fi
@@ -190,6 +192,7 @@ if grep 'Invalid exit frame' "$work/app.log"; then exit 1; fi
 ipc openPanel
 wait_for '.shown and .panelWidth<80 and .panelHeight>220 and .panelHeight<290 and (.canReturn|not)'
 ipc metrics
+wait_for '.fadeIdle and (.waveform|not) and .toolbarOpacity<0.95 and .toolbarOpacity>0.65'
 wait_for '.fadeIdle and .toolbarOpacity<0.31 and .toolbarOpacity>0.29'
 if [[ -n ${HD_INSPECT:-} ]]; then grim "$work/idle.png"; fi
 read -r x y barHeight < <(hyprctl -j layers | jq -r '..|objects|select(.namespace=="hyprdikta-widget")|[.x,.y,.h]|@tsv')
