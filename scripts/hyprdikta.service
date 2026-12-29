@@ -1,0 +1,12 @@
+[Unit]
+Description=HyprDikta local speech service
+PartOf=graphical-session.target
+After=pipewire.service
+
+[Service]
+ExecStart=%h/.local/share/hyprdikta/engine %h/.local/share/hyprdikta/models
+Restart=on-failure
+RestartSec=2
+UMask=0077
+NoNewPrivileges=yes
+LimitCORE=0

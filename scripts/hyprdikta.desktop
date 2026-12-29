@@ -1,0 +1,13 @@
+[Desktop Entry]
+Type=Application
+Name=HyprDikta
+Comment=Open local dictation controls
+Categories=Audio;Utility;
+Exec=hyprdikta show
+Icon=audio-input-microphone
+Terminal=false
+Actions=Settings;
+
+[Desktop Action Settings]
+Name=Settings
+Exec=hyprdikta settings

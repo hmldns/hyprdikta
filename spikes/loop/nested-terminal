@@ -33,7 +33,7 @@ signature=$(find "$work/hypr" -name .socket.sock -printf '%h\n' -quit)
 [[ -S $signature/.socket.sock ]]
 export HYPRLAND_INSTANCE_SIGNATURE=${signature##*/}
 export HYPRDIKTA_SAMPLE=1 HYPRDIKTA_DOCK=bottom-left
-"$panel/../../hyprdikta"
+"$panel/run"
 state(){ qs ipc -p "$panel" call hyprdikta "$1"; }
 trap 'state close || :; cleanup' EXIT
 for i in {1..35}; do if [[ $(state state 2>/dev/null) == idle ]]; then break; fi; sleep .1; done

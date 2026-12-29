@@ -21,7 +21,7 @@ Tap **Go to** to focus the original window, including from another workspace. Th
 
 Start dictation with two windows side by side. A translucent microphone pulses inside the original window, diagonally opposite the panel. The default bottom-left panel puts the microphone at top right. Mint indicates live delivery and amber indicates a hold or preview. The icon disappears when recording stops. The panel continues to show pending delivery status.
 
-Use `HYPRDIKTA_DOCK=top-right ./hyprdikta` to try the opposite arrangement. The other corners are `top-left`, `bottom-left` and `bottom-right`. Set `HYPRDIKTA_REDUCED_MOTION=1` for a steady icon. Restart the spike to change these options.
+Use `HYPRDIKTA_DOCK=top-right ./spikes/loop/run` to try the opposite arrangement. The other corners are `top-left`, `bottom-left` and `bottom-right`. Set `HYPRDIKTA_REDUCED_MOTION=1` for a steady icon. Restart the spike to change these options.
 
 The marker accepts no input. Tapping through it goes to the underlying window, which can focus that window and release queued text. The marker identifies the whole window. It cannot identify a particular terminal pane or text field. The panel remains usable when the window is off-workspace or the marker cannot be placed.
 

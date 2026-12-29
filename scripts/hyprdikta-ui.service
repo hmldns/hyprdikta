@@ -1,0 +1,18 @@
+[Unit]
+Description=HyprDikta dictation controls
+PartOf=graphical-session.target
+Wants=hyprdikta.service
+After=hyprdikta.service
+
+[Service]
+Environment=HYPRDIKTA_BIND=1
+ExecStart=/usr/bin/qs -p %h/.local/share/hyprdikta/ui
+ExecStartPost=-%h/.local/share/hyprdikta/ui/hotkey attach
+ExecStopPost=-%h/.local/share/hyprdikta/ui/hotkey remove
+Restart=on-failure
+RestartSec=2
+LimitCORE=0
+NoNewPrivileges=yes
+
+[Install]
+WantedBy=graphical-session.target
