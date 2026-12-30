@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 set -eu
 cd "$(dirname "$0")"
-for tool in python qs wtype pw-record hyprctl; do command -v "$tool" >/dev/null || { echo "Missing $tool" >&2; exit 1; }; done
+for tool in python3 qs wtype pw-record hyprctl; do command -v "$tool" >/dev/null || { echo "Missing $tool" >&2; exit 1; }; done
 [[ -x ../tinyasr/target/release/hyprdikta-probe ]] || ../tinyasr/setup
 exec qs -n -d -p "$PWD"

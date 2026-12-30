@@ -53,4 +53,4 @@ Check status with `qs ipc -p "$PWD/spikes/loop" call hyprdikta state`. Close wit
 
 ## Checks
 
-Run `python -B spikes/loop/test_delivery.py` from the root for offline checks. Run `spikes/loop/nested-terminal` from a Wayland session after setup to exercise live Alacritty delivery and focus interruption inside nested Hyprland. This uses the public sample, a synthetic pointer and a raw input reader. No command interpreter receives speech.
+Run `python3 -B spikes/loop/test_delivery.py` from the root for offline checks. Run `spikes/loop/nested-terminal` from a Wayland session after setup to exercise live Alacritty delivery and focus interruption inside nested Hyprland. This uses the public sample, a synthetic pointer and a raw input reader. No command interpreter receives speech.

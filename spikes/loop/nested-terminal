@@ -40,7 +40,7 @@ for i in {1..35}; do if [[ $(state state 2>/dev/null) == idle ]]; then break; fi
 click(){
     local width height
     read -r width height < <(hyprctl -j monitors | jq -r '.[0] | [(.width/.scale|round),(.height/.scale|round)]|@tsv')
-    python ../focus/click.py "$width" "$height" "$@"
+    python3 ../focus/click.py "$width" "$height" "$@"
 }
 record(){ click record; }
 for i in {1..35}; do

@@ -44,7 +44,7 @@ for i in {1..40}; do if [[ $(taps 2>/dev/null) == 0 ]]; then break; fi; sleep .1
 [[ $(taps) == 0 && $(active) == "$before" ]]
 read -r width height < <(hyprctl -j monitors | jq -r '.[0] | [(.width/.scale|round),(.height/.scale|round)]|@tsv')
 sleep .3
-python click.py "$width" "$height"
+python3 click.py "$width" "$height"
 echo "Overlay taps: $(taps)"
 [[ $(taps) == 1 && $(active) == "$before" ]]
 wtype abc
@@ -58,7 +58,7 @@ query(){ qs ipc -p "$field" call fieldProbe "$1"; }
 for i in {1..50}; do if [[ $(query ready 2>/dev/null) == true ]]; then break; fi; sleep .1; done
 [[ $(query ready) == true ]]
 query select
-python click.py "$width" "$height"
+python3 click.py "$width" "$height"
 [[ $(taps) == 2 && $(query ready) == true ]]
 wtype 'café 42'
 sleep .2

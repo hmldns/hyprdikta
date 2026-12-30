@@ -4,7 +4,9 @@ Local speech-to-text for Hyprland. A small Quickshell widget controls a resident
 
 ## Install and try
 
-Use a Hyprland session with systemd user services, the Lua configuration API, Quickshell (`/usr/bin/qs`), Qt Quick Controls, PipeWire (`pw-record`), Wayland virtual keyboard support, Python 3.11+, Bash, GNU coreutils, gzip, recent Git with `clone --revision`, and current stable Rust with Cargo. The first build fetches pinned TinyASR source and model files plus Cargo dependencies. Subsequent dictation works offline.
+- **Build** with Python 3.11+, Bash, GNU coreutils, gzip, recent Git with `clone --revision`, a C toolchain and linker and current stable Rust with Cargo. Run `./manage build` before using Cargo directly. It fetches pinned TinyASR source into the ignored `spikes/tinyasr/upstream` directory, verifies the model checksums and builds the locked dependencies. The first build needs network access.
+- **Run** in a Linux Hyprland session with the Lua API, Wayland virtual keyboard support, systemd user services, PipeWire (`pw-record`), Quickshell (`qs` with Hyprland and Wayland support) and Qt Quick Controls and Shapes. Installation also uses sed. Make sure the session and user service manager can find `qs`, `python3`, `pw-record`, `timeout` and `hyprctl` on PATH. Dictation works offline.
+- **Optional** Omarchy styling is detected at install time. The plain Qt widget works without Omarchy. The app has no dependency on a particular tablet, custom gesture plugin, cloud account, Codex or Filmctl.
 
 ```sh
 ./manage install
@@ -65,12 +67,12 @@ Diagnostics exclude words, audio, individual keys, target titles and window iden
 ```sh
 ./manage build
 ./spikes/tinyasr/setup
-python tests/service.py --long
+python3 tests/service.py --long
 ./tests/nested
 HYPRDIKTA_THEME=plain ./tests/nested
 ```
 
-The setup step uses curl to fetch the public sample. The nested tests require jq and Alacritty. Leave their temporary desktop untouched while they run. They use fixture audio and disposable terminal readers. See [review notes](specs/review.md) for coverage and hardware checks.
+The setup step uses curl to fetch the public sample. The probe uses FFmpeg for file input. The nested tests require jq and Alacritty. The benchmark uses Linux cgroup v2, procfs and systemd user services. Leave their temporary desktop untouched while they run. They use fixture audio and disposable terminal readers. See [review notes](specs/review.md) for coverage and hardware checks.
 
 ## Measure the whole app
 
@@ -114,6 +116,10 @@ Run `./spikes/focus/nested` from a Hyprland desktop to exercise the [focus and i
 - [Shared insertion contract](specs/insertion.md)
 - [Recognition provider contract](specs/providers.md)
 - [Experiments and results](specs/spikes.md)
+
+## Sharing a source snapshot
+
+From a clean checkout, export the committed tree with `git archive --format=tar.gz --prefix=hyprdikta/ -o ../hyprdikta-source.tar.gz HEAD^{tree}`. This excludes Git history, downloaded models, local settings and build output. Check commit identities separately before pushing a repository. For binary distribution, inspect the final binaries for embedded paths, especially when overriding Cargo flags, and review the third-party notices.
 
 ## Contributing
 

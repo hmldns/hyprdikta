@@ -62,24 +62,34 @@ def verify():
     print("Verified", app)
 
 
-def build():
-    for exe in (
-        "cargo",
-        "git",
-        "gzip",
-        "pw-record",
-        "hyprctl",
-        "timeout",
-        "qs",
-    ):
+def require(*commands):
+    for exe in commands:
         if not shutil.which(exe):
             sys.exit("Missing dependency: " + exe)
+
+
+def build():
+    require("cargo", "git", "gzip", "sha256sum", "bash", "head")
     run("scripts/models")
-    run("cargo", "build", "--locked", "--release")
-    run("cargo", "test", "--locked", "--release")
+    # Keep developer paths out of source locations embedded in release binaries.
+    # Pass each flag as a TOML string so checkout names may include spaces.
+    cargo_home = Path(os.environ.get("CARGO_HOME", Path.home() / ".cargo")).resolve()
+    flags = [
+        f"--remap-path-prefix={Path.home()}=/build/home",
+        f"--remap-path-prefix={cargo_home}=/cargo",
+        f"--remap-path-prefix={repo}=/src/hyprdikta",
+    ]
+    for action in ("build", "test"):
+        run(
+            "cargo", action, "--locked", "--release", "--target-dir", "target",
+            "--config", "build.rustflags=" + json.dumps(flags, ensure_ascii=False),
+        )
 
 
 def install():
+    require("pw-record", "hyprctl", "timeout", "qs", "sed", "cp", "mkdir")
+    if not staged:
+        require("systemctl")
     existing = manifest.is_file()
     if existing:
         verify()

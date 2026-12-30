@@ -177,7 +177,7 @@ ShellRoot {
     Process {
         id: worker
         stdinEnabled: true
-        command: ["python", "-u", Quickshell.shellPath("bridge.py")]
+        command: ["python3", "-u", Quickshell.shellPath("bridge.py")]
         running: true
         stdout: SplitParser {
             onRead: data => {
