@@ -132,7 +132,7 @@ with tempfile.TemporaryDirectory(prefix="hd-test.", dir="/tmp") as work:
         print("cold service ms", round((time.monotonic() - t) * 1000), flush=True)
         send(
             "configure",
-            settings={"language": "uk", "dock": "top-right", "keepOpen": True, "fadeIdle": False, "transparency": 55, "fadeDelay": 5, "speechIndicator": False},
+            settings={"insertion": "on-stop", "language": "uk", "dock": "top-right", "keepOpen": True, "fadeIdle": False, "transparency": 55, "fadeDelay": 5, "speechIndicator": False},
         )
         receive()
         assert state["settings"]["language"] == "uk"
@@ -143,10 +143,11 @@ with tempfile.TemporaryDirectory(prefix="hd-test.", dir="/tmp") as work:
         assert (
             state["settings"]["dock"] == "top-right" and state["settings"]["keepOpen"]
         )
+        assert state["settings"]["insertion"] == "on-stop"
         assert not state["settings"]["speechIndicator"]
         assert not state["settings"]["fadeIdle"]
         assert state["settings"]["transparency"] == 55 and state["settings"]["fadeDelay"] == 5
-        send("configure", settings={"language": "en"})
+        send("configure", settings={"language": "en", "insertion": "on-stop"})
         receive()
         t = time.monotonic()
         send("start")
@@ -175,6 +176,7 @@ with tempfile.TemporaryDirectory(prefix="hd-test.", dir="/tmp") as work:
         until(lambda: session["pending"])
         print("first commit ms", round((time.monotonic() - t) * 1000), flush=True)
         assert session["phase"] == "recording" and not session["armed"]
+        assert session["insertion"] == "review"  # This target is an editor.
         assert len(set(levels)) > 1 and max(levels) > 0
         # A momentary empty report during a tap must not leave a stale away state.
         (tmp / "keep").touch()

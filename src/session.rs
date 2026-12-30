@@ -38,11 +38,36 @@ pub enum Preview {
     #[serde(alias = "rolling")]
     Off,
 }
+#[derive(Default, Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum Insertion {
+    #[default]
+    Live,
+    OnStop,
+    Review,
+}
+
+// A saved false for the old Live toggle must still require explicit approval.
+fn read_insertion<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Insertion, D::Error> {
+    #[derive(Deserialize)]
+    #[serde(untagged)]
+    enum Preference {
+        Mode(Insertion),
+        Legacy(bool),
+    }
+    Ok(match Preference::deserialize(d)? {
+        Preference::Mode(mode) => mode,
+        Preference::Legacy(true) => Insertion::Live,
+        Preference::Legacy(false) => Insertion::Review,
+    })
+}
+
 #[derive(Debug, Clone, Copy, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields, rename_all = "camelCase")]
 pub struct Settings {
     pub language: Language,
-    pub live: bool,
+    #[serde(alias = "live", deserialize_with = "read_insertion")]
+    pub insertion: Insertion,
     pub immediate: bool,
     pub keep_open: bool,
     pub preview: Preview,
@@ -57,7 +82,7 @@ impl Default for Settings {
     fn default() -> Self {
         Self {
             language: Language::En,
-            live: true,
+            insertion: Insertion::Live,
             immediate: true,
             keep_open: false,
             preview: Preview::Off,
@@ -117,6 +142,7 @@ impl Control {
 pub struct Session {
     pub id: u64,
     pub phase: Phase,
+    pub insertion: Insertion,
     pub armed: bool,
     pub sent: String,
     pub pending: String,
@@ -142,11 +168,12 @@ pub(crate) fn repeated(text: &str) -> bool {
 }
 
 impl Session {
-    pub fn new(id: u64, live: bool) -> Self {
+    pub fn new(id: u64, insertion: Insertion) -> Self {
         Self {
             id,
             phase: Phase::Starting,
-            armed: live,
+            insertion,
+            armed: insertion != Insertion::Review,
             ..Default::default()
         }
     }
@@ -252,7 +279,10 @@ impl Session {
         }
     }
     pub fn ready_to_send(&self) -> bool {
-        self.armed && !self.pending.is_empty() && !self.uncertain
+        self.armed
+            && (self.insertion == Insertion::Live || self.phase == Phase::Waiting)
+            && !self.pending.is_empty()
+            && !self.uncertain
     }
 }
 
@@ -280,8 +310,53 @@ mod tests {
     }
 
     #[test]
+    fn insertion_preferences_preserve_manual_review() {
+        for (json, mode) in [
+            (r#"{}"#, Insertion::Live),
+            (r#"{"live":true}"#, Insertion::Live),
+            (r#"{"live":false}"#, Insertion::Review),
+            (r#"{"insertion":"on-stop"}"#, Insertion::OnStop),
+        ] {
+            let settings: Settings = serde_json::from_str(json).unwrap();
+            assert_eq!(settings.insertion, mode);
+            let saved = serde_json::to_string(&settings).unwrap();
+            assert_eq!(
+                serde_json::from_str::<Settings>(&saved).unwrap().insertion,
+                mode
+            );
+        }
+    }
+    #[test]
+    fn on_stop_holds_until_final_and_delivers_once() {
+        let mut s = Session::new(1, Insertion::OnStop);
+        s.event(Started);
+        s.event(Commit("first".into()));
+        assert!(!s.ready_to_send());
+        s.stop(true);
+        s.event(Commit(" second".into()));
+        assert!(!s.ready_to_send());
+        s.event(Replace("First second.".into()));
+        assert!(!s.ready_to_send());
+        s.event(Finished);
+        assert!(s.ready_to_send());
+        s.delivered();
+        assert_eq!(s.sent, "First second.");
+        assert!(!s.ready_to_send());
+    }
+    #[test]
+    fn hold_and_review_never_auto_insert() {
+        for mode in [Insertion::OnStop, Insertion::Review] {
+            let mut s = Session::new(1, mode);
+            s.event(Commit("draft".into()));
+            s.stop(mode == Insertion::Review);
+            s.event(Finished);
+            assert_eq!(s.phase, Phase::Review);
+            assert!(!s.ready_to_send());
+        }
+    }
+    #[test]
     fn silence_cannot_authorize_submission() {
-        let mut s = Session::new(1, true);
+        let mut s = Session::new(1, Insertion::Live);
         s.event(Started);
         assert!(!s.has_words());
         s.event(Partial("  ".into()));
@@ -296,7 +371,7 @@ mod tests {
     }
     #[test]
     fn provisional_and_flush() {
-        let mut s = Session::new(1, true);
+        let mut s = Session::new(1, Insertion::Live);
         s.event(Started);
         s.event(Partial("wrong".into()));
         assert!(!s.ready_to_send());
@@ -314,7 +389,7 @@ mod tests {
     }
     #[test]
     fn wait_then_deliver_once() {
-        let mut s = Session::new(4, true);
+        let mut s = Session::new(4, Insertion::Live);
         s.event(Commit("A".into()));
         s.stop(true);
         s.event(Commit(" B".into()));
@@ -330,14 +405,14 @@ mod tests {
     }
     #[test]
     fn cancellation_and_replacement() {
-        let mut s = Session::new(1, true);
+        let mut s = Session::new(1, Insertion::Live);
         s.event(Commit("one".into()));
         s.delivered();
         s.event(Replace("two".into()));
         assert!(s.uncertain && !s.ready_to_send());
         s.event(Finished);
         assert_eq!(s.phase, Phase::Error);
-        let mut next = Session::new(2, true);
+        let mut next = Session::new(2, Insertion::Live);
         next.control.cancel();
         next.event(Commit("late".into()));
         assert!(next.pending.is_empty());

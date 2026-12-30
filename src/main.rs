@@ -13,7 +13,7 @@ mod session;
 mod target;
 
 use serde::{Deserialize, Serialize};
-use session::{Phase, Session, Settings};
+use session::{Insertion, Phase, Session, Settings};
 use std::{
     env,
     fs::{self, File, Permissions},
@@ -228,23 +228,29 @@ impl Controller {
                 }
             }
             Action::Start if matches!(s.phase, Phase::Idle | Phase::Sent) => {
-                *s = Session::new(s.id + 1, false);
-                diagnostic!("event=start session={}", s.id);
+                let id = s.id + 1;
+                diagnostic!("event=start session={id}");
                 state.target = None;
                 state.location = Location::Unavailable;
                 let target = match Target::bind() {
                     Ok(t) => t,
                     Err(error) => {
+                        *s = Session::new(id, Insertion::Review);
                         s.fail(error);
                         return;
                     }
                 };
-                s.armed = target.terminal && state.settings.live;
+                let insertion = if target.terminal {
+                    state.settings.insertion
+                } else {
+                    Insertion::Review
+                };
+                *s = Session::new(id, insertion);
                 diagnostic!(
-                    "event=bound session={} terminal={} live={}",
+                    "event=bound session={} terminal={} insertion={:?}",
                     s.id,
                     target.terminal,
-                    s.armed
+                    insertion
                 );
                 state.target = Some(target);
                 state.location = Location::Here;
