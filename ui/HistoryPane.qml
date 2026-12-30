@@ -12,8 +12,8 @@ Item {
     required property bool idle
     signal request(var payload)
     signal close()
-    readonly property int rowHeight: 44 + Math.ceil(theme.gap/2)
-    implicitHeight: header.implicitHeight + theme.gap + rowHeight*Math.min(9,Math.max(4,rows.count))
+    readonly property int rowHeight: 44 + Math.ceil(theme.body*1.4) + theme.gap
+    implicitHeight: header.implicitHeight + theme.gap + rowHeight*Math.min(6,Math.max(3,rows.count))
     ListModel { id: rows }
     property var selected: null
     property var pending: null
@@ -235,7 +235,7 @@ Item {
             Item {
                 id: summary
                 anchors { left:parent.left; right:actions.left; rightMargin:root.theme.gap }
-                height: Math.max(20,stampLabel.implicitHeight)+Math.ceil(root.theme.gap/2)
+                height: actions.height
                 Glyph {
                     id: statusIcon
                     x: -4
@@ -246,7 +246,6 @@ Item {
                     ink: root.ink(symbol)
                 }
                 Caption {
-                    id: stampLabel
                     anchors { left:statusIcon.right; leftMargin:2; right:parent.right; verticalCenter:parent.verticalCenter }
                     text: row.confirming ? "Delete this entry?" : root.stamp(row.time)+" · "+root.names[row.verdict]
                     color: row.confirming ? root.theme.error : statusIcon.ink
@@ -266,11 +265,20 @@ Item {
                     enabled: !root.pending
                     onClicked: root.ask({op:"open",entry:row.keyId},"copy",row.index)
                 }
-                IconButton {
+                ActionButton {
                     id: insertButton
-                    symbol: row.delivery==="sent" ? "insert" : "again"
-                    ink: root.theme.accent
-                    tooltipText: "Insert again without Enter"
+                    quiet: true
+                    theme: root.theme
+                    height: 44
+                    width: Math.max(44, Math.ceil(insertLabel.implicitWidth)+root.theme.gap)
+                    tooltipText: row.delivery==="sent" ? "Already inserted" : "Insert full text without Enter"
+                    Accessible.name: tooltipText
+                    Caption {
+                        id: insertLabel
+                        anchors.centerIn: parent
+                        text: row.delivery==="sent" ? "Sent" : "Insert"
+                        color: row.delivery==="sent" ? root.theme.success : root.theme.accent
+                    }
                     enabled: root.canInsert && !row.delivery
                     onClicked: root.ask({op:"open",entry:row.keyId},"insert",row.index)
                 }
@@ -291,10 +299,10 @@ Item {
             }
             Caption {
                 id: words
-                anchors { left:parent.left; right:row.expanded ? parent.right : actions.left; rightMargin:row.expanded ? 0 : root.theme.gap; top:summary.bottom; topMargin:row.expanded ? Math.max(0,44-summary.height) : 0 }
+                anchors { left:parent.left; right:parent.right; top:summary.bottom }
                 text: row.expanded ? root.selected?.text ?? "" : row.snippet
                 font.pixelSize: root.theme.body
-                maximumLineCount: row.expanded ? 2147483647 : 1
+                maximumLineCount: row.expanded ? 2147483647 : 2
                 elide: row.expanded ? Text.ElideNone : Text.ElideRight
                 Accessible.role: Accessible.Button
                 Accessible.name: row.expanded ? "Collapse dictation" : "Expand dictation"

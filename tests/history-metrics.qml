@@ -8,6 +8,7 @@
             historyReady:canInsert && rows.count>0 && !rows.get(0).delivery,
             historyInserted:rows.count>0 && rows.get(0).delivery==="sent" && !pending && !error,
             historyConfirm:!!confirmDelete, rowHeight:first?.height ?? 0,
+            historyTwoLines:first?.previewFits() ?? false,
             historyScrollable:entries.contentHeight>entries.height,
             dismissX:dismiss.mapToItem(null,22,22).x, dismissY:dismiss.mapToItem(null,22,22).y
         }

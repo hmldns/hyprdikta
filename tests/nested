@@ -68,7 +68,7 @@ sed -i '/target: "dictation"/a\        function scrollHistory(): void { historyP
 sed -i 's/return JSON.stringify({phase:/return JSON.stringify(Object.assign(historyPane.testMetrics(),{phase:/;s/bodySize:look.body})/bodySize:look.body}))/' "$panel/shell.qml"
 sed -i '/^                moreX:/i\                timerX:clockLabel.mapToItem(null,22,8).x, timerY:clockLabel.mapToItem(null,22,8).y, meterX:wave.mapToItem(null,22,4).x, meterY:wave.mapToItem(null,22,4).y, recordX:recordKey.mapToItem(null,22,22).x, recordY:recordKey.mapToItem(null,22,22).y, historyX:historyKey.mapToItem(null,22,22).x, historyY:historyKey.mapToItem(null,22,22).y, settingsVisible:settingsKey.visible, settingsX:settingsKey.mapToItem(null,32,22).x, settingsY:settingsKey.mapToItem(null,32,22).y,' "$panel/shell.qml"
 sed -i '/^    id: root$/r tests/history-metrics.qml' "$panel/HistoryPane.qml"
-sed -i '/^            id: row$/a\            function point(action) {return ({first:words,copy:copyButton,reuse:insertButton,remove:deleteButton})[action].mapToItem(null,20,12)}' "$panel/HistoryPane.qml"
+sed -i '/^            id: row$/a\            function previewFits() { return words.lineCount===2 && words.width===width && summary.height===actions.height }\n            function point(action) {return ({first:words,copy:copyButton,reuse:insertButton,remove:deleteButton})[action].mapToItem(null,20,12)}' "$panel/HistoryPane.qml"
 qs -p "$panel" >"$work/app.log" 2>&1 &
 ui=$!
 ipc(){ qs ipc -p "$panel" call dictation "$@"; }
@@ -354,7 +354,7 @@ tap_control history
 wait_for ".historyOpen and .historyList and .historyReady and (.settingsVisible|not) and (.expanded|not) and .barWidth==$compactWidth"
 if [[ -n ${HD_INSPECT:-} ]]; then sleep .2; grim "$work/compact-history.png"; fi
 sleep .3
-wait_for '.historyCount==12 and .historyScrollable'
+wait_for '.historyCount==12 and .historyScrollable and .historyTwoLines'
 [[ $(widget_bounds) == "$initialBounds" ]]
 [[ $(ipc metrics | jq -c '[.historyX,.historyY,.moreX,.moreY]') == "$compactPosition" ]]
 collapsed=$(ipc metrics | jq .rowHeight)
