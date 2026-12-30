@@ -39,6 +39,8 @@ const ENTER_GAP: Duration = Duration::from_millis(200);
 #[serde(rename_all = "kebab-case")]
 enum Action {
     Start,
+    Pause,
+    Resume,
     Stop,
     StopOnly,
     StopEnter,
@@ -325,7 +327,13 @@ impl Controller {
                     s.fail("The recognizer is unavailable. Cancel and retry.")
                 }
             }
-            Action::StopEnter if s.phase == Phase::Recording && s.armed && s.has_words() => {
+            Action::Pause => s.pause(),
+            Action::Resume => s.resume(),
+            Action::StopEnter
+                if matches!(s.phase, Phase::Recording | Phase::Paused)
+                    && s.armed
+                    && s.has_words() =>
+            {
                 let Some(t) = state.target.as_ref().filter(|t| t.terminal) else {
                     return;
                 };
@@ -338,7 +346,7 @@ impl Controller {
                         s.id,
                         state.location
                     );
-                    s.error = "Enter skipped because focus changed. Recording continues.".into();
+                    s.error = "Enter skipped because focus changed.".into();
                     return;
                 }
                 s.error.clear();
@@ -474,7 +482,8 @@ impl Controller {
                 self.state.store.maintenance();
                 cleanup = Instant::now();
             }
-            let busy = self.events.is_some() || self.state.session.phase == Phase::Waiting;
+            let busy = (self.events.is_some() && self.state.session.phase != Phase::Paused)
+                || self.state.session.phase == Phase::Waiting;
             // Keep receiving Cancel, Stop and disconnects during the gap.
             let submitting = self.state.session.phase == Phase::Submitting;
             let timeout = if submitting {

@@ -198,6 +198,8 @@ with tempfile.TemporaryDirectory(prefix="hd-test.", dir="/tmp") as work:
         send("start")
         until(lambda: session["phase"] == "recording")
         print("warm start ms", round((time.monotonic() - t) * 1000), flush=True)
+        send("pause")
+        until(lambda: session["phase"] == "paused")
         send("cancel")
         until(lambda: session["phase"] == "idle")
         send("start", id=1)
@@ -252,6 +254,31 @@ with tempfile.TemporaryDirectory(prefix="hd-test.", dir="/tmp") as work:
                 flush=True,
             )
             assert elapsed > 60 and session["phase"] == "recording"
+        # Pause must release the source before acknowledging. Resume keeps
+        # the locked destination, existing words and one history entry.
+        original = (session["id"], state["target"])
+        def mic_pid():
+            return int((tmp / "mic.pid").read_text())
+        first_pid = mic_pid()
+        send("pause")
+        until(lambda: session["phase"] == "paused")
+        assert not Path(f"/proc/{first_pid}").exists()
+        saved = session.copy()
+        level_count = len(levels)
+        time.sleep(0.35)
+        send("check")
+        until(lambda: state["request"] == generation)
+        assert saved == session and len(levels) == level_count
+        (tmp / "silence").touch()
+        send("resume")
+        until(lambda: session["phase"] == "recording")
+        assert mic_pid() != first_pid and original == (session["id"], state["target"])
+        assert session["pending"] == saved["pending"]
+        send("pause")
+        until(lambda: session["phase"] == "paused")
+        assert not Path(f"/proc/{mic_pid()}").exists()
+        (tmp / "silence").unlink()
+        print("Microphone release, pause, resume and session continuity passed.")
         t = time.monotonic()
         send("stop-only")
         until(lambda: session["phase"] == "review")
