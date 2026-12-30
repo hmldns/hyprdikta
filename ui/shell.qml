@@ -23,6 +23,10 @@ ShellRoot {
     readonly property string location: snapshot?.location ?? "unavailable"
     readonly property bool ready: socket.connected && snapshot !== null
     readonly property bool recording: phase === "recording"
+    readonly property bool hasWords: !!(session.sent.trim() || session.pending.trim() || session.partial.trim())
+    // Remember the actual recording layout. Finishing disarms Live before
+    // the result arrives, and preferences may have changed in the meantime.
+    property var recordedLayout: null
     readonly property bool idle: phase === "sent" || phase === "idle"
     readonly property bool busy: phase === "starting" || phase === "finishing" || phase === "submitting"
     readonly property bool closed: location === "closed" || location === "blocked"
@@ -71,7 +75,10 @@ ShellRoot {
     onCanFadeChanged: wakeToolbar()
     onLocationChanged: wakeToolbar()
     onRecordingChanged: {
-        if (recording) { captureStart=Date.now(); elapsed=0; levels=[] }
+        if (recording) {
+            recordedLayout={id:session.id, live:session.armed}
+            captureStart=Date.now(); elapsed=0; levels=[]
+        }
         wakeToolbar()
     }
     Timer {
@@ -137,6 +144,15 @@ ShellRoot {
         else if (idle && prefs.immediate) start()
         else shown=true
     }
+    function resetError() {
+        if (!ready || phase!=="error") return
+        // Cancel clears the failed session without closing the panel or
+        // starting another recording. Preserve the user's More/Less choice.
+        revealed=false
+        copied=false
+        problem=""
+        send("cancel")
+    }
     function dismiss() {
         panel.freeze()
         if (ready) send("cancel")
@@ -180,6 +196,7 @@ ShellRoot {
                 app.shown=true
             }
             panel.outgoing=null
+            app.recordedLayout=null
             app.snapshot=null
             app.serial=0
         }
@@ -227,6 +244,8 @@ ShellRoot {
         function metrics(): string {
             return JSON.stringify({phase:app.phase, shown:app.shown, settings:settingsWindow.visible,
                 location:app.location, marker:marker.bounds, sent:app.session.sent.length,
+                canReset:resetKey.visible && resetKey.enabled, resetX:resetKey.mapToItem(null,resetKey.width/2,22).x, resetY:resetKey.mapToItem(null,resetKey.width/2,22).y,
+                canRecord:recordKey.visible && recordKey.enabled, canStop:stopKey.visible && stopKey.enabled, submitVisible:submitKey.visible,
                 waveform:wave.visible, waveformInk:String(wave.ink),
                 signalPeak:wave.visible ? Math.max(0,...app.levels) : 0,
                 toolbarOpacity:bar.opacity, fadeIdle:app.prefs.fadeIdle, fadeDelay:app.prefs.fadeDelay,
@@ -357,7 +376,10 @@ ShellRoot {
         onLayoutPhaseChanged: Qt.callLater(() => controls.forceLayout())
         readonly property bool atRest: layoutPhase==="idle" || layoutPhase==="sent"
         readonly property bool capturing: view.phase==="recording"
-        readonly property bool reviewing: view.phase==="review" || view.phase==="error"
+        readonly property bool failed: view.phase==="error"
+        readonly property bool stopped: failed && app.recordedLayout?.id===view.id
+        readonly property bool reviewing: view.phase==="review" || failed
+        readonly property bool hasDraft: !!(view.pending || view.partial)
         readonly property bool rolling: capturing && app.prefs.speechIndicator
         // Sound level, recognized words and delivery are independent signals.
         readonly property string signalState: view.partial.trim() ? "provisional"
@@ -450,7 +472,7 @@ ShellRoot {
                     width: actions.width
                     spacing: Math.ceil(look.gap / 3)
                     Column {
-                        visible: panel.capturing
+                        visible: panel.capturing || panel.stopped
                         width: panel.hit
                         spacing: controls.spacing
                         Label {
@@ -462,10 +484,12 @@ ShellRoot {
                             fontSizeMode: Text.HorizontalFit
                             minimumPixelSize: 8
                             wrapMode: Text.NoWrap
-                            Accessible.name: "Recording time "+text
+                            opacity: panel.stopped ? 0.65 : 1
+                            Accessible.name: (panel.stopped ? "Stopped at " : "Recording time ")+text
                         }
                         Item {
                             id: wave
+                            visible: panel.capturing
                             width: parent.width
                             height: 9
                             readonly property int count: 11
@@ -490,6 +514,13 @@ ShellRoot {
                                     }
                                 }
                             }
+                        }
+                        // Reserve the meter space after an error without
+                        // implying that the microphone is still active.
+                        Item {
+                            visible: panel.stopped
+                            width: parent.width
+                            height: wave.height+(app.prefs.speechIndicator ? controls.spacing+ticker.height : 0)
                         }
                         // Keep this row in the same column as the meter, even
                         // before the first word and while toggling More/Less.
@@ -522,15 +553,17 @@ ShellRoot {
                         }
                     }
                     Key {
-                        visible: panel.atRest
+                        id: recordKey
+                        visible: panel.atRest || (panel.failed && !panel.stopped)
                         primary:true
-                        enabled: app.ready && !settingsWindow.visible
+                        enabled: panel.atRest && app.ready && !settingsWindow.visible
                         symbol: "mic"
                         label: "Record"
                         onClicked: app.start()
                     }
                     Key {
-                        visible: panel.capturing
+                        id: stopKey
+                        visible: panel.capturing || panel.stopped
                         enabled: app.recording
                         symbol: "stop"
                         label: panel.view.armed ? "Stop & insert" : "Stop"
@@ -539,11 +572,11 @@ ShellRoot {
                     }
                     Key {
                         id: submitKey
-                        visible: panel.capturing && panel.view.armed
-                        enabled: visible && app.recording && !app.away && !settingsWindow.visible && !!app.target?.terminal
+                        visible: panel.capturing ? panel.view.armed : panel.stopped && app.recordedLayout.live
+                        enabled: visible && app.recording && app.hasWords && !app.away && !settingsWindow.visible && !!app.target?.terminal
                             && app.candidate?.address === "0x"+app.target.address
                         symbol: "submit"
-                        label: "Stop & Enter"
+                        label: app.recording && !app.hasWords && !app.expanded ? "Waiting for speech" : "Stop & Enter"
                         onClicked: if (enabled) app.send("stop-enter")
                     }
                     Key {
@@ -654,6 +687,17 @@ ShellRoot {
                         width: parent.width
                         color: look.error
                         text: app.expanded ? app.issue : app.issue.split(".")[0]+"."
+                    }
+                    ActionButton {
+                        id: resetKey
+                        theme: look
+                        visible: app.phase==="error"
+                        enabled: visible && app.ready
+                        width: parent.width
+                        text: panel.hasDraft ? "Discard & reset" : "Reset"
+                        primary: !panel.hasDraft
+                        Accessible.name: text
+                        onClicked: app.resetError()
                     }
                     Label {
                         visible: app.expanded && panel.capturing && !panel.view.partial && !panel.view.pending && app.showWords

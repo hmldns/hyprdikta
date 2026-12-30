@@ -264,7 +264,7 @@ impl Controller {
                     s.fail("The recognizer is unavailable. Cancel and retry.")
                 }
             }
-            Action::StopEnter if s.phase == Phase::Recording && s.armed => {
+            Action::StopEnter if s.phase == Phase::Recording && s.armed && s.has_words() => {
                 let Some(t) = state.target.as_ref().filter(|t| t.terminal) else {
                     return;
                 };

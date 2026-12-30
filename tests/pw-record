@@ -14,6 +14,8 @@ if (root / "fail").exists():
 with wave.open(os.environ["HYPRDIKTA_FIXTURE"]) as sample:
     data = sample.readframes(sample.getnframes())
     assert sample.getframerate() == 16000 and sample.getnchannels() == 1
+if (root / "silence").exists():
+    data = bytes(len(data))
 start = time.monotonic()
 for i in range(10000):
     offset = i * 1280

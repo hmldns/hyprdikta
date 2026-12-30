@@ -124,6 +124,30 @@ output.write_bytes(b"")
 CHECK
 echo "Interrupted virtual typing stopped repeating and the next write succeeded."
 [[ ! -s $work/typed ]] || { echo "Unexpected terminal input before dictation"; exit 1; }
+# Silence leaves the submit button in place but inert. Stopping keeps
+# the rail stable. Reset clears only the session and the next take works.
+touch "$work/silence"
+ipc activate
+wait_for '.phase=="recording" and .seconds>=1 and .canStop and .submitVisible and (.canSubmit|not) and .signalPeak==0'
+recordHeight=$(ipc metrics | jq .panelHeight)
+tap_control() {
+    local x y dx dy
+    read -r x y < <(hyprctl -j layers | jq -r '..|objects|select(.namespace=="hyprdikta-widget")|[.x,.y]|@tsv')
+    read -r dx dy < <(ipc metrics | jq -r "[(.${1}X|round),(.${1}Y|round)]|@tsv")
+    touch_at at "$((x+dx))" "$((y+dy))"
+}
+tap_control submit
+sleep .25
+[[ $(ipc status) == recording && ! -s $work/typed ]]
+ipc stop
+wait_for ".phase==\"error\" and .shown and .cardOpen and .canReset and .submitVisible and (.canSubmit|not) and (.canStop|not) and (.waveform|not) and .marker==\"\" and .panelHeight==$recordHeight"
+sleep .25
+tap_control reset
+wait_for '.phase=="idle" and .shown and .canRecord and (.cardOpen|not) and (.canReset|not)'
+[[ ! -s $work/typed ]]
+hyprctl -j activewindow | jq -e --argjson pid "$term" '.pid==$pid'
+rm "$work/silence"
+echo "Silent submission stayed disabled. Reset returned to Record without hiding."
 # Only the dedicated button may send Return. The terminal is a raw
 # byte collector without a shell prompt or a command interpreter.
 before=$(wc -c < "$work/typed")
@@ -210,8 +234,9 @@ import sys
 data = Path(sys.argv[1]).read_bytes()
 assert data.strip() and b"\r" not in data and b"\n" not in data
 CHECK
-ipc cancel
-wait_for '.phase=="idle"'
+wait_for '.canReset and (.canSubmit|not)'
+tap_control reset
+wait_for '.phase=="idle" and .shown and .canRecord'
 sleep .25
 echo "Stop & Enter caught a focus round trip after text delivery and did not submit."
 # Repeat while still recording. Return delivers the queue before Stop.

@@ -150,6 +150,11 @@ impl Session {
             ..Default::default()
         }
     }
+    pub fn has_words(&self) -> bool {
+        [&self.sent, &self.pending, &self.partial]
+            .iter()
+            .any(|s| !s.trim().is_empty())
+    }
     pub fn capturing(&self) -> bool {
         matches!(
             self.phase,
@@ -220,7 +225,7 @@ impl Session {
                     self.sent.chars().count()
                 );
                 self.partial.clear();
-                if self.pending.is_empty() && self.sent.is_empty() {
+                if !self.has_words() {
                     self.fail("No speech detected. Check the default microphone and try again.")
                 } else {
                     self.settle()
@@ -274,6 +279,21 @@ mod tests {
         assert!(matches!(settings.preview, Preview::Off));
     }
 
+    #[test]
+    fn silence_cannot_authorize_submission() {
+        let mut s = Session::new(1, true);
+        s.event(Started);
+        assert!(!s.has_words());
+        s.event(Partial("  ".into()));
+        assert!(!s.has_words());
+        s.event(Partial("maybe".into()));
+        assert!(s.has_words());
+        s.stop(false);
+        s.event(Finished);
+        assert_eq!(s.phase, Phase::Error);
+        assert!(!s.has_words());
+        assert!(!s.ready_to_send());
+    }
     #[test]
     fn provisional_and_flush() {
         let mut s = Session::new(1, true);
