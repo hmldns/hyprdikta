@@ -1,0 +1,267 @@
+#!/usr/bin/env python3
+"""Measure both HyprDikta units, including their helpers. No transcript collection."""
+
+import argparse
+import itertools
+import json
+import os
+import shutil
+import subprocess as sp
+import time
+import wave
+from contextlib import ExitStack
+from pathlib import Path
+from statistics import median
+
+clock = time.monotonic
+MIB = 1024**2
+
+
+def command(*args):
+    return sp.check_output(args, text=True, timeout=4).strip()
+
+
+def group(unit, runtime=None):
+    env = dict(os.environ, XDG_RUNTIME_DIR=runtime) if runtime else None
+    path = sp.check_output(
+        ["systemctl", "--user", "show", "-P", "ControlGroup", unit],
+        text=True,
+        timeout=4,
+        env=env,
+    ).strip()
+    if not path.startswith("/") or not path.endswith("/" + unit):
+        raise RuntimeError(f"{unit} is not running")
+    return Path("/sys/fs/cgroup") / path.lstrip("/")
+
+
+def pss_kib(pids):
+    # Divide shared resident pages among their users. Some helpers exit mid-read.
+    total = 0
+    for pid in pids:
+        try:
+            lines = Path(f"/proc/{pid}/smaps_rollup").read_text().splitlines()
+        except (FileNotFoundError, ProcessLookupError):
+            continue
+        total += next(int(line.split()[1]) for line in lines if line.startswith("Pss:"))
+    if not total:
+        raise RuntimeError("No readable processes in service")
+    return total
+
+
+def sample(folder):
+    pids = (folder / "cgroup.procs").read_text().split()
+    cpu = dict(line.split() for line in (folder / "cpu.stat").read_text().splitlines())
+    return {
+        "epoch": folder.stat().st_ino,
+        "cpu": int(cpu["usage_usec"]),
+        "user": int(cpu["user_usec"]),
+        "system": int(cpu["system_usec"]),
+        "charged": int((folder / "memory.current").read_text()) / MIB,
+        "pss": pss_kib(pids) / 1024,
+    }
+
+
+def snapshot(groups):
+    ticks = list(map(int, Path("/proc/stat").read_text().splitlines()[0].split()[1:9]))
+    now = clock()
+    units = {name: sample(folder) for name, folder in groups.items()}
+    return now, sum(ticks), ticks[3] + ticks[4], units
+
+
+def summarize(rows):
+    wall = rows[-1][0] - rows[0][0]
+    ticks = rows[-1][1] - rows[0][1]
+    idle = rows[-1][2] - rows[0][2]
+    cores = os.sysconf("SC_NPROCESSORS_ONLN")
+    result = {
+        "seconds": round(wall, 3),
+        "samples": len(rows),
+        "logical_cpus": cores,
+        "host_busy_pct": round(100 * (ticks - idle) / ticks, 2),
+    }
+    names = list(rows[0][3])
+    for name in names:
+        if len({row[3][name]["epoch"] for row in rows}) != 1:
+            raise RuntimeError(f"{name} restarted during measurement")
+    for label in [*names, "app"]:
+        selected = names if label == "app" else [label]
+
+        def series(key, selected=selected):
+            return [sum(row[3][name][key] for name in selected) for row in rows]
+
+        def seconds(key, label=label, series=series):
+            values = series(key)
+            if any(b < a for a, b in itertools.pairwise(values)):
+                raise RuntimeError(f"{label} CPU counters reset")
+            return (values[-1] - values[0]) / 1e6
+
+        pct = 100 * seconds("cpu") / wall
+        result[label] = {
+            "core_pct": round(pct, 3),
+            "capacity_pct": round(pct / cores, 3),
+            "user_s": round(seconds("user"), 4),
+            "system_s": round(seconds("system"), 4),
+            "pss_mib": round(median(series("pss")), 2),
+            "peak_pss_mib": round(max(series("pss")), 2),
+            "charged_mib": round(median(series("charged")), 2),
+        }
+    return result
+
+
+def measure(groups, phase, seconds, start=None, finish=None):
+    rows = [snapshot(groups)]
+    if start:
+        start()
+    end = (clock() if start else rows[0][0]) + seconds
+    while True:
+        due = min(end, rows[0][0] + len(rows) * 0.25)
+        time.sleep(max(0, due - clock()))
+        if due == end:
+            break
+        rows.append(snapshot(groups))
+    if finish:
+        finish()
+    rows.append(snapshot(groups))
+    print(json.dumps(dict(phase=phase, **summarize(rows))), flush=True)
+
+
+def replay(runtime):
+    # systemd-run contacts the host user manager, but execs each client
+    # with the nested Wayland runtime and the test-only audio source.
+    work = Path.home()
+    if (
+        work.parent != Path("/tmp")
+        or not work.name.startswith("hd-test.")
+        or Path(os.environ["WAYLAND_DISPLAY"]).parent != work
+        or Path(os.environ["XDG_RUNTIME_DIR"]) != work
+        or shutil.which("pw-record") != str(Path.cwd() / "tests/pw-record")
+    ):
+        raise RuntimeError("Run tests/nested --benchmark in a Wayland session")
+    fixture = Path(os.environ["HYPRDIKTA_FIXTURE"])
+    with wave.open(str(fixture)) as wav:
+        length = wav.getnframes() / wav.getframerate()
+
+    panel = work / "ui"
+    sp.run(["scripts/prepare-ui", panel], check=True)
+    typed = work / "typed"
+
+    def ipc(action):
+        return command("qs", "ipc", "-p", panel, "call", "dictation", action)
+
+    def wait_idle():
+        for _ in range(60):
+            try:
+                phase = ipc("status")
+            except sp.CalledProcessError:
+                phase = "offline"
+            if phase == "idle":
+                return
+            if phase in ("error", "waiting", "review"):
+                raise RuntimeError(f"Unexpected replay state: {phase}")
+            time.sleep(0.08)
+        raise RuntimeError("Widget failed to reach idle")
+
+    with ExitStack() as stack:
+        log = stack.enter_context((work / "bench.log").open("w"))
+        services = []
+        units = {}
+        for name, args in {
+            "engine": ["target/release/hyprdikta", fixture.parent],
+            "widget": ["qs", "-p", panel],
+        }.items():
+            unit = f"hd-bench-{os.getpid()}-{name}.scope"
+            proc = sp.Popen(
+                [
+                    "systemd-run",
+                    "--user",
+                    "--scope",
+                    "--quiet",
+                    "--unit",
+                    unit,
+                    "--",
+                    "/usr/bin/env",
+                    f"XDG_RUNTIME_DIR={work}",
+                    *args,
+                ],
+                env=dict(os.environ, XDG_RUNTIME_DIR=runtime),
+                stdout=log,
+                stderr=log,
+            )
+            stack.callback(proc.wait, timeout=4)
+            stack.callback(proc.terminate)
+            services.append(proc)
+            units[name] = unit
+        time.sleep(0.8)
+        if any(proc.poll() is not None for proc in services):
+            raise RuntimeError("Benchmark scope failed to start. See bench.log")
+        wait_idle()
+        groups = {name: group(unit, runtime) for name, unit in units.items()}
+        terminal = sp.Popen(
+            [
+                "alacritty",
+                "--config-file",
+                "/dev/null",
+                "-e",
+                "bash",
+                "-c",
+                'stty raw -echo; exec cat >> "$HOME/typed"',
+            ],
+            stdout=log,
+            stderr=log,
+        )
+        stack.callback(terminal.wait, timeout=4)
+        stack.callback(terminal.terminate)
+        time.sleep(1)
+        measure(groups, "idle", 5)
+        for i in range(3):
+            if (
+                json.loads(command("hyprctl", "-j", "activewindow"))["pid"]
+                != terminal.pid
+            ):
+                raise RuntimeError("Private terminal is not focused")
+            typed.write_bytes(b"")
+
+            def finish():
+                if ipc("status") != "recording":
+                    raise RuntimeError("Recording stopped early")
+                ipc("stop")
+                wait_idle()
+
+            measure(
+                groups, f"speech-{i + 1}", length + 0.5, lambda: ipc("activate"), finish
+            )
+            data = typed.read_bytes()
+            if data.count(b"fellow Americans") != 1 or b"\r" in data or b"\n" in data:
+                raise RuntimeError("Test phrase was not delivered once")
+            time.sleep(0.5)
+
+        (work / "silence").touch()
+        ipc("activate")
+        time.sleep(0.7)
+        if ipc("status") != "recording":
+            raise RuntimeError("Silent capture failed")
+        measure(groups, "silence", 5)
+        ipc("cancel")
+        wait_idle()
+        time.sleep(1)
+        measure(groups, "idle-after", 5)
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--seconds", type=int, default=15)
+    parser.add_argument("--replay", help=argparse.SUPPRESS)
+    args = parser.parse_args()
+    if args.seconds < 1:
+        parser.error("duration must be positive")
+    if args.replay:
+        replay(args.replay)
+    else:
+        measure(
+            {
+                "engine": group("hyprdikta.service"),
+                "widget": group("hyprdikta-ui.service"),
+            },
+            "installed",
+            args.seconds,
+        )

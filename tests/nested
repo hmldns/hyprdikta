@@ -1,6 +1,7 @@
 #!/bin/bash
 set -euo pipefail
 orig=$HOME
+host_runtime=$XDG_RUNTIME_DIR
 cd "$(dirname "$0")/.."
 case "${WAYLAND_DISPLAY:?Start from a Wayland session}" in
     /*) ;;
@@ -42,7 +43,12 @@ fi
 touch "$HOME/.local/state/omarchy/current/theme.generation"
 export XDG_STATE_HOME="$HOME/.local/state"
 echo -e '[font]\nbase-size=14' > "$HOME/.config/omarchy/shell.toml"
-echo "$work"
+echo "$work" >&2
+if [[ ${1:-} == --benchmark ]]; then
+    scripts/benchmark --replay "$host_runtime"
+    ok=1
+    exit
+fi
 mkdir -p "$XDG_CONFIG_HOME/hyprdikta"
 echo '{"preview":"pending"}' > "$XDG_CONFIG_HOME/hyprdikta/settings.json"
 target/release/hyprdikta spikes/tinyasr/assets >"$work/engine.log" 2>&1 &
