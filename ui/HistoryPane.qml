@@ -1,4 +1,5 @@
 import QtQuick
+import QtQuick.Shapes
 import QtQuick.Controls as C
 import Quickshell
 
@@ -11,7 +12,7 @@ Item {
     required property bool idle
     signal request(var payload)
     signal close()
-    readonly property int rowHeight: 44 + theme.body*3 + theme.gap
+    readonly property int rowHeight: 44 + Math.ceil(theme.body*1.4) + theme.gap
     implicitHeight: header.implicitHeight + theme.gap + rowHeight*Math.min(6,Math.max(2,rows.count))
     ListModel { id: rows }
     property var selected: null
@@ -142,11 +143,19 @@ Item {
         id: button
         required property string symbol
         property color ink: root.theme.fg
+        // Small secondary glyphs, with full tablet hit areas.
+        quiet: true
         width: 44
         height: 44
         theme: root.theme
         Accessible.name: tooltipText
-        Glyph { anchors.centerIn: parent; symbol: button.symbol; ink: button.ink }
+        Glyph {
+            anchors.centerIn: parent
+            symbol: button.symbol
+            ink: button.ink
+            preferredRendererType: Shape.CurveRenderer
+            scale: button.symbol==="close" ? 1 : Math.min(1,(root.theme.body+2)/24)
+        }
     }
     Column {
         id: header
@@ -172,7 +181,6 @@ Item {
             IconButton {
                 id: dismiss
                 anchors.right: parent.right
-                quiet: true
                 symbol: "close"
                 tooltipText: "Close history"
                 onClicked: root.close()
@@ -211,7 +219,7 @@ Item {
             readonly property bool expanded: root.selected?.id===keyId
             readonly property bool confirming: root.confirmDelete===keyId
             width: entries.width-root.theme.gap
-            height: Math.max(root.rowHeight,44+words.implicitHeight+root.theme.gap*2)
+            height: Math.max(root.rowHeight,44+words.implicitHeight+root.theme.gap)
             function toggle() {
                 if (root.pending) return
                 root.confirmDelete=0
@@ -246,7 +254,6 @@ Item {
             Row {
                 id: actions
                 anchors.right: parent.right
-                spacing: Math.ceil(root.theme.gap/2)
                 IconButton {
                     id: copyButton
                     symbol: root.copied===row.keyId ? "insert" : "copy"
@@ -280,7 +287,7 @@ Item {
             }
             Caption {
                 id: words
-                anchors { left:parent.left; right:parent.right; top:summary.bottom; topMargin:root.theme.gap/2 }
+                anchors { left:parent.left; right:parent.right; top:summary.bottom }
                 text: row.expanded ? root.selected?.text ?? "" : row.snippet
                 font.pixelSize: root.theme.body
                 maximumLineCount: row.expanded ? 2147483647 : 2

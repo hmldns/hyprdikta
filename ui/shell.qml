@@ -291,7 +291,8 @@ ShellRoot {
                 moreX:moreKey.mapToItem(null,22,22).x, moreY:moreKey.mapToItem(null,22,22).y,
                 hideX:hidePreview.mapToItem(null,22,22).x, hideY:hidePreview.mapToItem(null,22,22).y,
                 queued:app.session.pending.length, partial:app.session.partial.length,
-                historyOpen:app.historyOpen, language:app.prefs.language, dock:app.prefs.dock, expanded:app.expanded, preview:transcript.visible, panelWidth:panel.width, panelHeight:panel.height, barWidth:bar.width, bodySize:look.body})
+                historyOpen:app.historyOpen, language:app.prefs.language, dock:app.prefs.dock, expanded:app.expanded, preview:transcript.visible, panelWidth:panel.width, panelHeight:panel.height,
+                barWidth:bar.width, barHeight:bar.height, cardWidth:card.visible ? card.width : 0, bodySize:look.body})
         }
         function stop(): void { app.send("stop") }
         function hold(): void { app.send(app.phase==="waiting" ? "review" : "stop-only") }
@@ -430,7 +431,7 @@ ShellRoot {
         readonly property bool hasText: app.showWords && !!(view.pending || view.partial || (app.full && view.sent))
         function freeze() {
             if (app.shown && !outgoing)
-                outgoing={session:app.session, width:implicitWidth, height:implicitHeight}
+                outgoing={session:app.session}
         }
         onVisibleChanged: if (!visible && !app.shown) {
             outgoing=null
@@ -446,21 +447,20 @@ ShellRoot {
             }
         }
         visible: app.shown || progress>0
-        readonly property real offset: (anchors.top ? -1 : 1)*(1-progress)*height
+        function dockY(itemHeight) {
+            return anchors.top ? (progress-1)*itemHeight : height-progress*itemHeight
+        }
         readonly property int hit: Math.max(44, look.body * 3)
         readonly property int pad: Math.ceil(look.pad / 3)
         readonly property bool details: app.expanded || app.historyOpen || panel.hasText || !!app.issue || !app.ready
             || (app.phase==="starting" && app.showWords) || app.copied || (settingsWindow.visible && panel.atRest)
-        // A layer resize can trigger an animation of the entire window. Hold
-        // its footprint between commits, leaving the empty area click-through.
-        readonly property bool reservePreview: details || panel.capturing || app.busy
+        // Hyprland can animate a resized layer, moving the toolbar along with
+        // the card. Reserve the maximum layout once and mask unused space.
+        implicitWidth: Math.min(screen.width-2*look.margin, look.wide)
+        implicitHeight: Math.min(screen.height-48, look.formHeight)
         readonly property int labelWidth: look.body*11
-        readonly property int rail: hit + (app.expanded ? labelWidth : 0) + 2*pad + bar.borderLeft + bar.borderRight
-        readonly property int room: screen.width-2*look.margin
-        // Keep the same space for History in either layout.
-        implicitWidth: outgoing?.width ?? Math.min(room, app.expanded ? look.wide
-            : app.historyOpen ? look.wide-labelWidth : rail + (reservePreview ? look.gap+look.body*16 : 0))
-        implicitHeight: outgoing?.height ?? Math.min(screen.height-48, Math.max(bar.implicitHeight, details ? card.implicitHeight : 0))
+        readonly property int compactRail: hit + 2*pad + bar.borderLeft + bar.borderRight
+        readonly property int rail: compactRail + (app.expanded ? labelWidth : 0)
         anchors {
             left: app.prefs.dock.endsWith("left")
             right: !app.prefs.dock.endsWith("left")
@@ -489,7 +489,7 @@ ShellRoot {
             }
             Activity {}
             x: panel.anchors.left ? 0 : panel.width-width
-            y: (panel.anchors.top ? 0 : panel.height-height)+panel.offset
+            y: panel.dockY(height)
             width: panel.rail
             implicitHeight: controls.implicitHeight + 2*panel.pad + borderTop + borderBottom
             height: Math.min(panel.height, implicitHeight)
@@ -688,9 +688,12 @@ ShellRoot {
                 NumberAnimation { duration: 120; easing.type: Easing.OutCubic }
             }
             opacity: reveal*(app.shown ? 1 : panel.progress)
-            x: panel.anchors.left ? bar.width+look.gap*reveal : look.gap*(1-reveal)
-            y: (panel.anchors.top ? 0 : panel.height-height)+panel.offset
-            width: Math.max(0, panel.width-bar.width-look.gap)
+            x: panel.anchors.left ? bar.width+look.gap*reveal : bar.x-width-look.gap*reveal
+            y: panel.dockY(height)
+            readonly property int preferredWidth: app.expanded || app.historyOpen
+                ? look.wide-panel.compactRail-panel.labelWidth-look.gap
+                : look.body*16
+            width: Math.max(0,Math.min(preferredWidth,panel.width-bar.width-look.gap))
             implicitHeight: app.historyOpen ? Math.min(panel.screen.height-56,look.formHeight,historyPane.implicitHeight+2*panel.pad+borderTop+borderBottom)
                 : content.implicitHeight + 2*panel.pad + borderTop + borderBottom
             height: Math.min(panel.height, implicitHeight)

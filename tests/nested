@@ -143,7 +143,7 @@ echo "Interrupted virtual typing stopped repeating and the next write succeeded.
 touch "$work/silence"
 ipc activate
 wait_for '.phase=="recording" and .seconds>=1 and .canStop and .submitVisible and (.canSubmit|not) and .signalPeak==0'
-recordHeight=$(ipc metrics | jq .panelHeight)
+recordHeight=$(ipc metrics | jq .barHeight)
 tap_control() {
     local x y dx dy
     read -r x y < <(hyprctl -j layers | jq -r '..|objects|select(.namespace=="hyprdikta-widget")|[.x,.y]|@tsv')
@@ -154,7 +154,7 @@ tap_control submit
 sleep .25
 [[ $(ipc status) == recording && ! -s $work/typed ]]
 ipc stop
-wait_for ".phase==\"error\" and .shown and .cardOpen and .canReset and .submitVisible and (.canSubmit|not) and (.canStop|not) and (.waveform|not) and .marker==\"\" and .panelHeight==$recordHeight"
+wait_for ".phase==\"error\" and .shown and .cardOpen and .canReset and .submitVisible and (.canSubmit|not) and (.canStop|not) and (.waveform|not) and .marker==\"\" and .barHeight==$recordHeight"
 sleep .25
 tap_control reset
 wait_for '.phase=="idle" and .shown and .canRecord and (.cardOpen|not) and (.canReset|not)'
@@ -187,7 +187,7 @@ echo "Stop & Enter finalized words before one Return."
 sleep .25
 # Test the actual Hyprland global dispatcher, then the two press/stop semantics.
 hyprctl dispatch 'hl.dsp.global("hyprdikta:activate")'
-wait_for '.phase=="recording" and .timer and .waveform and .signalPeak>0 and .panelHeight<360 and (.canReturn|not) and .canSubmit and .preview and .indicator=="provisional" and .partial>0 and .marker!=""'
+wait_for '.phase=="recording" and .timer and .waveform and .signalPeak>0 and .barHeight<360 and (.canReturn|not) and .canSubmit and .preview and .indicator=="provisional" and .partial>0 and .marker!=""'
 ipc metrics
 [[ ! -s $work/typed ]] || { echo "Unexpected terminal input before first commit"; exit 1; }
 if [[ -n ${HD_INSPECT:-} ]]; then grim "$work/recording.png"; fi
@@ -195,9 +195,9 @@ liveInk=$(ipc metrics | jq -r .waveformInk)
 size=$(ipc metrics | jq -c '[.panelWidth,.panelHeight]')
 if [[ -f "$panel/Commons/qmldir" ]]; then
     echo -e '[font]\nbase-size=12' > "$HOME/.config/omarchy/shell.toml"
-    wait_for '.phase=="recording" and .bodySize==12 and .barWidth<80 and .panelWidth<320'
+    wait_for '.phase=="recording" and .bodySize==12 and .barWidth<80 and .cardWidth==.bodySize*16'
     echo -e '[font]\nbase-size=14' > "$HOME/.config/omarchy/shell.toml"
-    wait_for '.phase=="recording" and .bodySize==14 and .barWidth<80 and .panelWidth<320'
+    wait_for '.phase=="recording" and .bodySize==14 and .barWidth<80 and .cardWidth==.bodySize*16'
 fi
 wait_for ".sent==27 and .seconds>=1 and [.panelWidth,.panelHeight]==$size"
 printf %s 'And so my fellow Americans.' | cmp - "$work/typed"
@@ -298,19 +298,27 @@ sleep .3
 grep -q 'Checked compact exit' "$work/app.log"
 if grep 'Invalid exit frame' "$work/app.log"; then exit 1; fi
 ipc openPanel
-wait_for '.shown and .panelWidth<80 and .panelHeight>220 and .panelHeight<290 and (.canReturn|not)'
+wait_for '.shown and .barWidth<80 and .barHeight>220 and .barHeight<290 and (.cardOpen|not) and (.canReturn|not)'
 ipc metrics
 wait_for '.fadeIdle and (.waveform|not) and .toolbarOpacity<0.31 and .toolbarOpacity>0.29'
 grep -q 'Checked idle fade' "$work/app.log"
 if [[ -n ${HD_INSPECT:-} ]]; then grim "$work/idle.png"; fi
-read -r x y barHeight < <(hyprctl -j layers | jq -r '..|objects|select(.namespace=="hyprdikta-widget")|[.x,.y,.h]|@tsv')
+widget_bounds() {
+    hyprctl -j layers | jq -r '..|objects|select(.namespace=="hyprdikta-widget")|[.x,.y,.w,.h]|@tsv'
+}
+initialBounds=$(widget_bounds)
+read -r x y w h <<< "$initialBounds"
+# The point inside the hidden card must reach the layer behind it.
+touch_at at "$((x+122))" "$((y+h-122))"
+grep -q "Passed through widget" "$work/app.log"
+barHeight=$(ipc metrics | jq .barHeight)
 read -r mx my < <(ipc metrics | jq -r '[(.moreX|round),(.moreY|round)]|@tsv')
 touch_at at "$((x+mx))" "$((y+my))"
-wait_for '.expanded and .phase=="idle" and .panelWidth>300 and .toolbarOpacity>0.99'
+wait_for '.expanded and .phase=="idle" and .barWidth>130 and .settingsVisible and .toolbarOpacity>0.99'
 if [[ -n ${HD_INSPECT:-} ]]; then sleep .2; grim "$work/expanded.png"; fi
 # Tapping the same chevron position must collapse again without changing focus.
 touch_at at "$((x+mx))" "$((y+my))"
-wait_for ".expanded==false and .panelHeight==$barHeight and .panelWidth<80"
+wait_for ".expanded==false and .barHeight==$barHeight and .barWidth<80 and (.cardOpen|not)"
 hyprctl -j activewindow | jq -e --argjson pid "$term" '.pid==$pid'
 # History occupies the old chevron slot. More sits directly below it.
 wait_for '(.expanded|not) and (.settingsVisible|not) and .recordY<.returnY and .returnY<.historyY and .historyY<.moreY'
@@ -326,12 +334,15 @@ with sqlite3.connect(sys.argv[1]) as db:
 FIXTURES
 # Browse without moving focus or expanding the toolbar, then insert once.
 compactWidth=$(ipc metrics | jq .barWidth)
+compactPosition=$(ipc metrics | jq -c '[.historyX,.historyY,.moreX,.moreY]')
 before=$(wc -c < "$work/typed")
 tap_control history
 wait_for ".historyOpen and .historyList and .historyReady and (.settingsVisible|not) and (.expanded|not) and .barWidth==$compactWidth"
 if [[ -n ${HD_INSPECT:-} ]]; then sleep .2; grim "$work/compact-history.png"; fi
 sleep .3
 wait_for '.historyCount==12 and .historyScrollable'
+[[ $(widget_bounds) == "$initialBounds" ]]
+[[ $(ipc metrics | jq -c '[.historyX,.historyY,.moreX,.moreY]') == "$compactPosition" ]]
 collapsed=$(ipc metrics | jq .rowHeight)
 tap_control copy
 wait_for '.historyCopied and (.historyDetail|not) and .historyReady'
@@ -355,6 +366,10 @@ ipc scrollHistory
 wait_for '.historyCount>12'
 tap_control history
 wait_for '(.expanded|not) and (.historyList|not)'
+[[ $(widget_bounds) == "$initialBounds" ]]
+[[ $(ipc metrics | jq -c '[.historyX,.historyY,.moreX,.moreY]') == "$compactPosition" ]]
+if grep "Toolbar jumped" "$work/app.log"; then exit 1; fi
+echo "Stable layer bounds, toolbar position and input pass-through passed."
 echo "History preview, copy, single reuse and unchanged terminal focus passed."
 ipc cancel
 wait_for '.phase=="idle" and (.shown|not)'
