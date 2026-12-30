@@ -24,7 +24,7 @@ ShellRoot {
     readonly property bool ready: socket.connected && snapshot !== null
     readonly property bool recording: phase === "recording"
     readonly property bool idle: phase === "sent" || phase === "idle"
-    readonly property bool busy: phase === "starting" || phase === "finishing"
+    readonly property bool busy: phase === "starting" || phase === "finishing" || phase === "submitting"
     readonly property bool closed: location === "closed" || location === "blocked"
     readonly property bool away: location !== "here"
     readonly property bool held: !session.armed || away
@@ -41,6 +41,7 @@ ShellRoot {
         if (phase === "review") return "Ready to review"
         if (phase === "starting") return "Starting microphone…"
         if (phase === "finishing") return "Finishing…"
+        if (phase === "submitting") return "Sending Enter…"
         if (recording) return "Recording · " + (session.armed ? (away ? "Waiting" : "Live") : "Review")
         return "Ready"
     }
@@ -152,7 +153,7 @@ ShellRoot {
         if (snapshot && next.sequence<=snapshot.sequence) return
         const prev=phase
         // Keep the service state current while the last visible layout slides out.
-        if (next.session.phase==="finishing" || next.session.phase==="sent")
+        if (next.session.phase==="finishing" || next.session.phase==="submitting" || next.session.phase==="sent")
             panel.freeze()
         else if (shown && next.session.phase!=="idle")
             panel.outgoing=null
@@ -230,7 +231,7 @@ ShellRoot {
                 signalPeak:wave.visible ? Math.max(0,...app.levels) : 0,
                 toolbarOpacity:bar.opacity, fadeIdle:app.prefs.fadeIdle, fadeDelay:app.prefs.fadeDelay,
                 transparency:app.prefs.transparency, canSubmit:submitKey.enabled, submitX:submitKey.mapToItem(null,22,22).x, submitY:submitKey.mapToItem(null,22,22).y,
-                seconds:app.elapsed, timer:clockLabel.visible, canReturn:returnKey.enabled, targetInk:String(returnKey.tint),
+                enterSkipped:app.session.error.startsWith("Enter skipped"), seconds:app.elapsed, timer:clockLabel.visible, canReturn:returnKey.enabled, targetInk:String(returnKey.tint),
                 returnX:returnKey.mapToItem(null,22,22).x, returnY:returnKey.mapToItem(null,22,22).y,
                 previewMode:app.prefs.preview, rolling:ticker.visible, indicator:ticker.visible ? panel.signalState : "off",
                 sideTranscript:transcript.visible, cardOpen:card.visible, lineSize:line.font.pixelSize,

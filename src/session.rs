@@ -79,6 +79,7 @@ pub enum Phase {
     Starting,
     Recording,
     Finishing,
+    Submitting,
     Waiting,
     Review,
     Sent,

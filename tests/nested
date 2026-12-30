@@ -8,7 +8,7 @@ case "${WAYLAND_DISPLAY:?Start from a Wayland session}" in
 esac
 work=$(mktemp -d /tmp/hd-test.XXXXXXXX)
 cleanup() {
-    for pid in ${other:-} ${engine:-} ${editor:-} ${ui:-} ${term:-} ${wm:-}; do kill "$pid" 2>/dev/null || :; done
+    for pid in ${switcher:-} ${other:-} ${engine:-} ${editor:-} ${ui:-} ${term:-} ${wm:-}; do kill "$pid" 2>/dev/null || :; done
     wait 2>/dev/null || :
     rm -f -- "$work/typed" "$work/other"
     if [[ ${ok:-0} == 1 ]]; then rm -rf -- "$work"; else echo "See $work/*.log" >&2; fi
@@ -97,12 +97,15 @@ echo "Simulated edge swipe started the recording."
 # Only the dedicated button may send Return. The terminal is a raw
 # byte collector without a shell prompt or a command interpreter.
 before=$(wc -c < "$work/typed")
-ipc activate
-wait_for '.phase=="recording" and .canSubmit and .partial>0 and .sent==0'
-sleep .2
-read -r x y < <(hyprctl -j layers | jq -r '..|objects|select(.namespace=="hyprdikta-widget")|[.x,.y]|@tsv')
-read -r dx dy < <(ipc metrics | jq -r '[(.submitX|round),(.submitY|round)]|@tsv')
-touch_at at "$((x+dx))" "$((y+dy))"
+stop_and_enter() {
+    ipc activate
+    wait_for '.phase=="recording" and .canSubmit and .partial>0 and .sent==0'
+    sleep .2
+    read -r x y < <(hyprctl -j layers | jq -r '..|objects|select(.namespace=="hyprdikta-widget")|[.x,.y]|@tsv')
+    read -r dx dy < <(ipc metrics | jq -r '[(.submitX|round),(.submitY|round)]|@tsv')
+    touch_at at "$((x+dx))" "$((y+dy))"
+}
+stop_and_enter
 wait_for '.phase=="idle" and (.shown|not)'
 python - "$work/typed" "$before" <<'CHECK'
 from pathlib import Path
@@ -148,6 +151,39 @@ wait_for '.phase=="idle" and (.shown|not)'
 [[ $(wc -l < "$work/typed") == 0 ]]
 echo "Live, focus lock, queued return and automatic hide passed."
 sleep .25
+# Leave the target and return after the final text write but before Enter.
+# The event guard must catch this even if the final identity check succeeds.
+: > "$work/typed"
+(
+    for i in {1..600}; do
+        if [[ -s $work/typed ]]; then
+            wait_for '.phase=="submitting"'
+            hyprctl dispatch "hl.dsp.focus({ window = \"pid:$other\" })"
+            hyprctl -j activewindow | jq -e --argjson pid "$other" '.pid==$pid'
+            hyprctl dispatch "hl.dsp.focus({ window = \"pid:$term\" })"
+            exit 0
+        fi
+        sleep .01
+    done
+    exit 1
+) &
+switcher=$!
+stop_and_enter
+wait "$switcher"
+unset switcher
+wait_for '.phase=="error" and .shown and .enterSkipped and .location=="here"'
+sleep .25
+[[ -s $work/typed && ! -s $work/other ]]
+python - "$work/typed" <<'CHECK'
+from pathlib import Path
+import sys
+data = Path(sys.argv[1]).read_bytes()
+assert data.strip() and b"\r" not in data and b"\n" not in data
+CHECK
+ipc cancel
+wait_for '.phase=="idle"'
+sleep .25
+echo "Stop & Enter caught a focus round trip after text delivery and did not submit."
 # Repeat while still recording. Return delivers the queue before Stop.
 ipc activate
 wait_for '.phase=="recording"'

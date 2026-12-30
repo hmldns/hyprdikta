@@ -20,6 +20,9 @@ use std::{
 use target::{Location, Target};
 
 const VERSION: u8 = 1;
+// Some terminal editors interpret an immediate Return as a pasted newline.
+// Start this interval only after the last text helper has exited successfully.
+const ENTER_GAP: Duration = Duration::from_millis(200);
 #[derive(Deserialize)]
 #[serde(rename_all = "kebab-case")]
 enum Action {
@@ -69,13 +72,21 @@ impl State {
         if matches!(self.location, Location::Closed | Location::Blocked) {
             return;
         }
+        // Subscribe before checking identity so a change during either the
+        // query or the write cannot be mistaken for confirmed delivery.
+        let writing = manual || self.session.ready_to_send();
+        let guard = if writing && !self.session.pending.is_empty() {
+            target::FocusGuard::watch()
+        } else {
+            None
+        };
         self.location = target.location();
         let s = &mut self.session;
         if matches!(self.location, Location::Closed | Location::Blocked) {
             s.fail("Destination closed or blocked. Review the unsent text here.");
             return;
         }
-        if self.location != Location::Here || !(manual || s.ready_to_send()) {
+        if self.location != Location::Here || !writing {
             return;
         }
         if s.uncertain || s.pending.is_empty() {
@@ -83,11 +94,17 @@ impl State {
         }
         if !target::printable(&s.pending) {
             s.fail("Unsafe control characters. Review the text instead.");
-        } else if target::type_once(&s.pending) {
-            s.delivered()
+        } else if let Some(guard) = guard {
+            match guard.type_once(&s.pending) {
+                Ok(()) => s.delivered(),
+                Err(reason) => {
+                    self.location = target.location();
+                    s.uncertain = true;
+                    s.fail(reason);
+                }
+            }
         } else {
-            s.uncertain = true;
-            s.fail("Delivery could not be confirmed. Inspect the destination before copying.")
+            s.fail("Cannot monitor focus. No text or Enter was sent.")
         }
     }
 }
@@ -131,7 +148,7 @@ struct Controller {
     events: Option<Receiver<session::Recognition>>,
     meter: Option<audio::Meter>,
     preferences: PathBuf,
-    enter: Option<target::EnterGuard>,
+    enter: Option<target::FocusGuard>,
 }
 impl Drop for Controller {
     fn drop(&mut self) {
@@ -188,17 +205,18 @@ impl Controller {
                     s.fail("The recognizer is unavailable. Cancel and retry.")
                 }
             }
-            Action::StopEnter
-                if s.phase == Phase::Recording && s.armed && state.location == Location::Here =>
-            {
+            Action::StopEnter if s.phase == Phase::Recording && s.armed => {
                 let Some(t) = state.target.as_ref().filter(|t| t.terminal) else {
                     return;
                 };
-                let guard = target::EnterGuard::watch();
+                let was_here = state.location == Location::Here;
+                let guard = target::FocusGuard::watch();
                 state.location = t.location();
-                if state.location != Location::Here {
+                if !was_here || state.location != Location::Here {
+                    s.error = "Enter skipped because focus changed. Recording continues.".into();
                     return;
                 }
+                s.error.clear();
                 // Hold the final suffix until recognition has finished successfully.
                 s.stop(false);
                 self.enter = guard;
@@ -208,7 +226,11 @@ impl Controller {
             }
             Action::Stop | Action::StopOnly => {
                 self.enter = None;
-                s.stop(matches!(cmd.action, Action::Stop))
+                if s.phase == Phase::Submitting {
+                    s.settle();
+                } else {
+                    s.stop(matches!(cmd.action, Action::Stop))
+                }
             }
             Action::Cancel => {
                 self.enter = None;
@@ -232,19 +254,29 @@ impl Controller {
                 }
                 state.refresh(false)
             }
+            Action::Check if s.phase == Phase::Error => {
+                // Keep the return affordance accurate without retrying the
+                // failed write or replacing its explanation.
+                if let Some(target) = &state.target {
+                    state.location = target.location();
+                }
+            }
             Action::Check if s.capturing() || matches!(s.phase, Phase::Review | Phase::Waiting) => {
                 state.refresh(false)
             }
             _ => (),
         }
     }
-    fn finish_enter(&mut self) {
+    fn finish_text(&mut self) {
         let Some(guard) = self.enter.take() else {
             return;
         };
         let state = &mut self.state;
         let s = &state.session;
         if !matches!(s.phase, Phase::Sent | Phase::Review) || s.uncertain {
+            if s.phase == Phase::Error {
+                state.session.error = format!("Enter skipped — {}", s.error);
+            }
             return;
         }
         if s.pending.trim().is_empty() && s.sent.trim().is_empty() {
@@ -253,15 +285,37 @@ impl Controller {
         }
         state.refresh(true);
         if state.session.phase != Phase::Sent || !state.session.pending.is_empty() {
-            if state.session.phase == Phase::Review {
+            if state.session.phase == Phase::Error {
+                state.session.error = format!("Enter skipped — {}", state.session.error);
+            } else if state.session.phase == Phase::Review {
                 state.session.error =
-                    "Focus changed. Review remaining words. Enter was skipped.".into();
+                    "Enter skipped because focus changed. Review the remaining words.".into();
             }
             return;
         }
-        if let Some(t) = &state.target {
-            if let Err(reason) = guard.submit(t) {
-                state.session.fail(reason)
+        if state.location != Location::Here {
+            state
+                .session
+                .fail("Enter skipped because focus changed. Check the original prompt.");
+            return;
+        }
+        self.enter = Some(guard);
+        state.session.phase = Phase::Submitting;
+    }
+
+    fn submit_once(&mut self) {
+        let state = &mut self.state;
+        let result = match (self.enter.take(), &state.target) {
+            (Some(guard), Some(target)) => guard.submit(target),
+            _ => Err("Enter skipped because the destination could not be verified."),
+        };
+        match result {
+            Ok(()) => state.session.settle(),
+            Err(reason) => {
+                if let Some(target) = &state.target {
+                    state.location = target.location();
+                }
+                state.session.fail(reason);
             }
         }
     }
@@ -272,10 +326,15 @@ impl Controller {
         self.state.snapshot(&mut stream)?;
         let mut checked = Instant::now();
         let mut metered = Instant::now();
+        let mut submit_at = Instant::now();
         loop {
             use mpsc::RecvTimeoutError::*;
             let busy = self.events.is_some() || self.state.session.phase == Phase::Waiting;
-            let timeout = if busy {
+            // Keep receiving Cancel, Stop and disconnects during the gap.
+            let submitting = self.state.session.phase == Phase::Submitting;
+            let timeout = if submitting {
+                submit_at.saturating_duration_since(Instant::now())
+            } else if busy {
                 Duration::from_millis(15)
             } else {
                 Duration::from_secs(3600)
@@ -287,6 +346,11 @@ impl Controller {
                     continue;
                 }
                 Err(Disconnected) => return Ok(()),
+                Err(Timeout) if submitting => {
+                    self.submit_once();
+                    self.state.snapshot(&mut stream)?;
+                    continue;
+                }
                 Err(Timeout) => (),
             }
             if let Some(events) = &self.events {
@@ -296,7 +360,10 @@ impl Controller {
                         s.event(event);
                         if !s.capturing() {
                             self.events = None;
-                            self.finish_enter();
+                            self.finish_text();
+                            if self.state.session.phase == Phase::Submitting {
+                                submit_at = Instant::now() + ENTER_GAP;
+                            }
                         }
                         if self.state.session.ready_to_send() {
                             self.state.refresh(false);

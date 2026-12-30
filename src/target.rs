@@ -165,11 +165,11 @@ impl Target {
     }
 }
 
-// Track even a brief switch away and back while TinyASR finishes.
-// This guard is consumed once, never carried into queued delivery.
-pub struct EnterGuard(std::os::unix::net::UnixStream);
+// A dedicated event stream for each text write or explicit submission.
+// A switch away and back still invalidates that operation.
+pub struct FocusGuard(std::os::unix::net::UnixStream);
 
-impl EnterGuard {
+impl FocusGuard {
     pub fn watch() -> Option<Self> {
         let dir = std::path::PathBuf::from(std::env::var_os("XDG_RUNTIME_DIR")?)
             .join("hypr")
@@ -201,9 +201,60 @@ impl EnterGuard {
             })
     }
 
+    // Virtual typing cannot be atomic. Stop the helper on a switch and
+    // never replay a possibly delivered prefix, even if focus returns.
+    pub fn type_once(mut self, text: &str) -> Result<(), &'static str> {
+        use std::time::{Duration, Instant};
+        const CHANGED: &str = "Focus changed during typing. Check both windows for partial text.";
+        const FAILED: &str =
+            "Delivery could not be confirmed. Inspect the destination before copying.";
+        if !self.unchanged() {
+            return Err(CHANGED);
+        }
+        let mut child = Command::new("wtype")
+            .arg("-")
+            .stdin(Stdio::piped())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn()
+            .map_err(|_| FAILED)?;
+        let mut input = child.stdin.take().unwrap();
+        let deadline = Instant::now() + Duration::from_secs(8);
+        std::thread::scope(|scope| {
+            // Keep the timeout and focus checks active even for large inputs.
+            let writer = scope.spawn(move || input.write_all(text.as_bytes()));
+            let reason = loop {
+                if !self.unchanged() {
+                    break CHANGED;
+                }
+                match child.try_wait() {
+                    Ok(Some(status)) => {
+                        if !self.unchanged() {
+                            return Err(CHANGED);
+                        }
+                        return if status.success() && matches!(writer.join(), Ok(Ok(()))) {
+                            Ok(())
+                        } else {
+                            Err(FAILED)
+                        };
+                    }
+                    Ok(None) if Instant::now() < deadline => {
+                        std::thread::sleep(Duration::from_millis(1));
+                    }
+                    _ => break FAILED,
+                }
+            };
+            let _ = child.kill();
+            let _ = child.wait();
+            Err(reason)
+        })
+    }
+
     pub fn submit(mut self, target: &Target) -> Result<(), &'static str> {
         if !target.terminal || target.location() != Location::Here || !self.unchanged() {
-            return Err("Focus changed. Enter was skipped. Check the original prompt.");
+            return Err(
+                "Enter skipped because focus changed. Check the original prompt before submitting manually.",
+            );
         }
         Command::new("timeout")
             .args(["-k", "1", "2", "wtype", "-k", "Return"])
@@ -224,25 +275,6 @@ pub fn printable(text: &str) -> bool {
             .chars()
             .any(|c| c.is_control() || matches!(c, '\u{2028}' | '\u{2029}'))
 }
-// Focus verification and virtual keyboard input cannot be atomic. Never retry a failed send.
-pub fn type_once(text: &str) -> bool {
-    let Ok(mut child) = Command::new("timeout")
-        .args(["-k", "1", "8", "wtype", "-"])
-        .stdin(Stdio::piped())
-        .stdout(Stdio::null())
-        .stderr(Stdio::null())
-        .spawn()
-    else {
-        return false;
-    };
-    let written = child
-        .stdin
-        .take()
-        .unwrap()
-        .write_all(text.as_bytes())
-        .is_ok();
-    child.wait().is_ok_and(|s| s.success()) && written
-}
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -260,10 +292,10 @@ mod tests {
         assert!(blocked(&json!({"class":"pinentry-qt"})));
     }
     #[test]
-    fn enter_guard_rejects_focus_round_trip_and_socket_loss() {
+    fn focus_guard_rejects_focus_round_trip_and_socket_loss() {
         let (listener, mut events) = std::os::unix::net::UnixStream::pair().unwrap();
         listener.set_nonblocking(true).unwrap();
-        let mut guard = EnterGuard(listener);
+        let mut guard = FocusGuard(listener);
         assert!(guard.unchanged());
         events.write_all(b"windowtitle>>123\n").unwrap();
         assert!(guard.unchanged());

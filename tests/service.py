@@ -45,9 +45,15 @@ with tempfile.TemporaryDirectory(prefix="hd-test.", dir="/tmp") as work:
             }
         )
     )
+    desktop = tmp / "hypr" / "fixture"
+    desktop.mkdir(parents=True)
+    monitor = socket.socket(socket.AF_UNIX)
+    monitor.bind(str(desktop / ".socket2.sock"))
+    monitor.listen(64)
     env = dict(
         os.environ,
         XDG_RUNTIME_DIR=work,
+        HYPRLAND_INSTANCE_SIGNATURE="fixture",
         HOME=work,
         XDG_CONFIG_HOME=work,
         WAYLAND_DISPLAY=work + "/wayland-test",
@@ -251,3 +257,4 @@ with tempfile.TemporaryDirectory(prefix="hd-test.", dir="/tmp") as work:
     finally:
         proc.terminate()
         proc.wait(timeout=3)
+        monitor.close()
