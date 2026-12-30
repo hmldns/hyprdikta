@@ -10,7 +10,10 @@
                 sawFade=true
                 console.log("Checked idle fade")
             }
-            if (app.recording && app.prefs.preview==="off" && panel.progress===1 && !app.expanded) {
+            // History and More have their own geometry and can stay open after Stop.
+            if (app.expanded) {
+                railWidth=0
+            } else if (app.recording && app.prefs.preview==="off" && panel.progress===1) {
                 railWidth=bar.width
                 layerWidth=panel.implicitWidth
                 layerHeight=panel.implicitHeight

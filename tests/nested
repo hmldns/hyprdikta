@@ -64,7 +64,7 @@ sed -i '/^            Hyprland.refreshToplevels()/a\            console.log("Rec
 # synthetic press through the same MultiPointTouchArea in this test copy only.
 sed -i 's/mouseEnabled: false/mouseEnabled: true/' "$panel/shell.qml"
 # Test coordinates stay in the disposable shell. No transcript enters IPC metrics.
-sed -i '/^                moreX:/i\                recordX:recordKey.mapToItem(null,22,22).x, recordY:recordKey.mapToItem(null,22,22).y, historyX:historyKey.mapToItem(null,32,22).x, historyY:historyKey.mapToItem(null,32,22).y, copyX:historyPane.copyPoint().x, copyY:historyPane.copyPoint().y, historyCopied:historyPane.message.startsWith("Copied to clipboard") && Quickshell.clipboardText===historyPane.selected?.text, historyList:historyPane.rows.length>0, historyDetail:!!historyPane.selected, historyReady:historyPane.canInsert, historyInserted:historyPane.message.startsWith("Inserted once"), firstX:historyPane.first().x, firstY:historyPane.first().y, reuseX:historyPane.reuse().x, reuseY:historyPane.reuse().y,' "$panel/shell.qml"
+sed -i '/^                moreX:/i\                recordX:recordKey.mapToItem(null,22,22).x, recordY:recordKey.mapToItem(null,22,22).y, historyX:historyKey.mapToItem(null,22,22).x, historyY:historyKey.mapToItem(null,22,22).y, settingsVisible:settingsKey.visible, settingsX:settingsKey.mapToItem(null,32,22).x, settingsY:settingsKey.mapToItem(null,32,22).y, copyX:historyPane.copyPoint().x, copyY:historyPane.copyPoint().y, historyCopied:historyPane.message.startsWith("Copied to clipboard") && Quickshell.clipboardText===historyPane.selected?.text, historyList:historyPane.rows.length>0, historyDetail:!!historyPane.selected, historyReady:historyPane.canInsert, historyInserted:historyPane.message.startsWith("Inserted once"), firstX:historyPane.first().x, firstY:historyPane.first().y, reuseX:historyPane.reuse().x, reuseY:historyPane.reuse().y,' "$panel/shell.qml"
 sed -i '/id: root$/a\    function copyPoint() {return copyButton.mapToItem(null,24,22)}\n    function first() {return entries.mapToItem(null,42,24)}\n    function reuse() {return insertButton.mapToItem(null,24,22)}' "$panel/HistoryPane.qml"
 sed -i '/text:"Copy"$/a\            id: copyButton' "$panel/HistoryPane.qml"
 sed -i '/text:"Insert again"$/a\            id: insertButton' "$panel/HistoryPane.qml"
@@ -303,20 +303,20 @@ wait_for '.fadeIdle and (.waveform|not) and .toolbarOpacity<0.31 and .toolbarOpa
 grep -q 'Checked idle fade' "$work/app.log"
 if [[ -n ${HD_INSPECT:-} ]]; then grim "$work/idle.png"; fi
 read -r x y barHeight < <(hyprctl -j layers | jq -r '..|objects|select(.namespace=="hyprdikta-widget")|[.x,.y,.h]|@tsv')
-touch_at at "$((x+30))" "$((y+124))"
+read -r mx my < <(ipc metrics | jq -r '[(.moreX|round),(.moreY|round)]|@tsv')
+touch_at at "$((x+mx))" "$((y+my))"
 wait_for '.expanded and .phase=="idle" and .panelWidth>300 and .toolbarOpacity>0.99'
 if [[ -n ${HD_INSPECT:-} ]]; then sleep .2; grim "$work/expanded.png"; fi
 # Tapping the same chevron position must collapse again without changing focus.
-touch_at at "$((x+30))" "$((y+124))"
+touch_at at "$((x+mx))" "$((y+my))"
 wait_for ".expanded==false and .panelHeight==$barHeight and .panelWidth<80"
 hyprctl -j activewindow | jq -e --argjson pid "$term" '.pid==$pid'
-# Browse from More without moving focus, then insert once with a real virtual keyboard.
-tap_control more
-wait_for '.expanded'
-sleep .3
+# History occupies the old chevron slot. More sits directly below it.
+wait_for '(.expanded|not) and (.settingsVisible|not) and .recordY<.returnY and .returnY<.historyY and .historyY<.moreY'
+# Browse without moving focus, then insert once with a real virtual keyboard.
 before=$(wc -c < "$work/typed")
 tap_control history
-wait_for '.historyList and .historyReady'
+wait_for '.historyOpen and .historyList and .historyReady and (.settingsVisible|not)'
 sleep .3
 tap_control first
 wait_for '.historyDetail and .historyReady'
@@ -333,7 +333,7 @@ tap_control reuse
 sleep .3
 [[ $(wc -c < "$work/typed") == "$after" ]]
 hyprctl -j activewindow | jq -e --argjson pid "$term" '.pid==$pid'
-tap_control more
+tap_control history
 wait_for '(.expanded|not) and (.historyList|not)'
 echo "History preview, copy, single reuse and unchanged terminal focus passed."
 ipc cancel
@@ -345,9 +345,6 @@ sleep .35
 tap_control record
 wait_for '.phase=="recording" and (.historyOpen|not) and .seconds>=1'
 sleep .3
-tap_control more
-wait_for '.expanded'
-sleep .25
 tap_control history
 wait_for '.phase=="recording" and .historyOpen and .historyList and (.historyReady|not)'
 sleep .3
@@ -358,11 +355,12 @@ tap_control copy
 wait_for '.historyCopied and .phase=="recording" and (.historyReady|not)'
 ipc stop
 wait_for '.phase=="sent" and .historyDetail and .historyReady'
-ipc cancel
-wait_for '.phase=="idle" and (.shown|not)'
-sleep .3
 echo "Direct History and browsing during capture passed."
-ipc settings
+sleep .3
+tap_control more
+wait_for '.expanded and .settingsVisible and (.historyOpen|not) and (.historyList|not)'
+sleep .3
+tap_control settings
 wait_for '.settings'
 sleep .4
 if [[ -n ${HD_INSPECT:-} ]]; then grim "$work/settings.png"; fi
@@ -436,5 +434,5 @@ if grep -q $'\r' "$work/typed"; then exit 1; fi
 echo "On Stop held the first commit and inserted once without Enter."
 scripts/hotkey remove
 hyprctl -j binds | jq -e 'all(.[]; .description!="Dictate with hyprdikta")'
-if grep -E 'ReferenceError|TypeError|Binding loop|Failed to load' "$work/app.log"; then exit 1; fi
+if grep -E 'Invalid exit frame|ReferenceError|TypeError|Binding loop|Failed to load' "$work/app.log"; then exit 1; fi
 if [[ -z ${HD_INSPECT:-} ]]; then ok=1; fi

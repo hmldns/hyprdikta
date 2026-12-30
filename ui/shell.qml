@@ -20,11 +20,12 @@ ShellRoot {
         && (candidate?.address ? candidate.address === "0x"+target.address : !seenFocusEvent)
     readonly property string candidateName: candidate?.class || "Focus a window"
     property bool shown: false
-    property bool expanded: false
-    property bool historyOpen: false
-    onExpandedChanged: if (!expanded) historyOpen=false
-    onIdleChanged: if (!idle) historyOpen=false
-    onReadyChanged: if (!ready) historyOpen=false
+    property string sideView: ""
+    readonly property bool expanded: sideView !== ""
+    readonly property bool historyOpen: sideView === "history"
+    readonly property bool moreOpen: sideView === "more"
+    onIdleChanged: if (!idle && historyOpen) sideView=""
+    onReadyChanged: if (!ready && historyOpen) sideView=""
     property bool revealed: false
     property bool copied: false
     property string problem: ""
@@ -135,7 +136,7 @@ ShellRoot {
         send("configure",next)
     }
     function clearView() {
-        expanded=false
+        sideView=""
         revealed=false
         copied=false
         problem=""
@@ -204,7 +205,7 @@ ShellRoot {
                     clearView()
                 } else send("cancel")
             } else if (!idle) {
-                if (phase==="error") historyOpen=false
+                if (phase==="error" && historyOpen) sideView="more"
                 shown=true
             }
         }
@@ -267,8 +268,7 @@ ShellRoot {
         function history(): void {
             settingsWindow.visible=false
             app.shown=true
-            app.expanded=true
-            app.historyOpen=true
+            app.sideView="history"
         }
         function settings(): void { settingsWindow.visible=true }
         function status(): string { return app.ready ? app.phase : "offline" }
@@ -304,7 +304,7 @@ ShellRoot {
         languages: app.languages
         notice: app.snapshot?.notice || ""
         onChange: (key,value)=>app.update(key,value)
-        onVisibleChanged: if (visible) app.historyOpen=false
+        onVisibleChanged: if (visible && app.historyOpen) app.sideView="more"
     }
 
     TargetMarker {
@@ -382,7 +382,7 @@ ShellRoot {
                 onRunningChanged: if (!running) actionGlyph.opacity=1
             }
             ink: key.tint
-            rotation: key.symbol === "more" && app.expanded === panel.anchors.left ? 180 : 0
+            rotation: key.symbol === "more" && app.moreOpen === panel.anchors.left ? 180 : 0
         }
         Label {
             visible: app.expanded
@@ -650,15 +650,18 @@ ShellRoot {
                         onClicked: if (enabled) app.send("go-to")
                     }
                     Key {
-                        id: moreKey
-                        symbol: "more"
-                        label: app.expanded ? "Less" : "More"
-                        onClicked: app.expanded=!app.expanded
+                        id: historyKey
+                        symbol: "history"
+                        label: "History"
+                        enabled: app.ready && !settingsWindow.visible
+                        primary: app.historyOpen
+                        onClicked: app.sideView=app.historyOpen ? "" : "history"
                     }
                     Key {
-                        symbol: "settings"
-                        label: "Settings"
-                        onClicked: settingsWindow.visible=true
+                        id: moreKey
+                        symbol: "more"
+                        label: app.moreOpen ? "Less" : "More"
+                        onClicked: app.sideView=app.moreOpen ? "" : "more"
                     }
                     Key {
                         symbol: "close"
@@ -695,7 +698,7 @@ ShellRoot {
                 destination: app.candidate?.address || ""
                 appName: app.candidateName
                 onRequest: payload=>app.send("history",null,payload)
-                onBack: app.historyOpen=false
+                onBack: app.sideView=""
             }
             Flickable {
                 id: page
@@ -713,13 +716,12 @@ ShellRoot {
                     width: page.width
                     spacing: app.expanded ? look.gap : panel.pad
                     ActionButton {
-                        id: historyKey
-                        visible: app.expanded && !settingsWindow.visible
-                        enabled: app.ready
+                        id: settingsKey
+                        visible: app.moreOpen && !settingsWindow.visible
                         theme: look
                         width: parent.width
-                        text: "History"
-                        onClicked: app.historyOpen=true
+                        text: "Settings"
+                        onClicked: settingsWindow.visible=true
                     }
                     Label {
                         visible: app.expanded || app.phase==="starting" || !app.ready || (settingsWindow.visible && panel.atRest)
