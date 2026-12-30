@@ -30,7 +30,7 @@ Complete these layers in order. Keep the [session and insertion boundaries](arch
   - [ ] **Check** pointer and touch, both orientations, opposite docking corners, retile, loss of focus and a closed target. Compare the result with the [UX friction log](spikes.md). Routine Live delivery needs no confirmation tap.
 - [x] **1D · Settings window** (D5, D7, D20–D21, D23, D25–D26)
   - [x] Ship Settings with the first widget using the same theme adapter and native form controls. Open it from the panel without starting recording or changing the locked destination.
-  - [x] Let users choose immediate recording or opening the widget, Live or Review, docking corner, **Keep open** after successful delivery (off by default) and language. Remember the last manual language. Offer automatic detection only when supported.
+  - [x] Let users choose immediate recording or opening the widget, Live, On Stop or Review first for terminals, docking corner, **Keep open** after successful delivery (off by default) and language. Remember the last manual language. Offer automatic detection only when supported.
   - [x] Save the preview preference (**Pending only**, **Full transcript**, **Off**). With Off, keep status and controls visible. Require an explicit action to reveal text, including when viewing error details.
   - [x] **Check** that preferences survive restart, pending text remains visible, and changing settings never redirects an active session or releases held words.
 

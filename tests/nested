@@ -347,6 +347,28 @@ ipc cancel
 wait_for '.phase=="idle" and (.rolling|not)'
 [[ $(grep -c 'Rechecked tap' "$work/app.log") -gt $checks ]]
 echo "Rolling preview stayed under the waveform through More, Less and delivery."
+# On Stop holds even a finalized segment until the session has finished.
+kill "$ui"
+wait "$ui" || :
+unset ui
+echo '{"insertion":"on-stop"}' > "$XDG_CONFIG_HOME/hyprdikta/settings.json"
+qs -p "$panel" >>"$work/app.log" 2>&1 &
+ui=$!
+for i in {1..50}; do if [[ $(ipc status 2>/dev/null) == idle ]]; then break; fi; sleep .1; done
+: > "$work/typed"
+ipc activate
+wait_for '.phase=="recording" and .insertion=="on-stop" and .queued>=27 and .sent==0 and .canSubmit'
+hyprctl dispatch "hl.dsp.focus({ window = \"pid:$other\" })"
+wait_for '.location=="away" and (.canSubmit|not)'
+hyprctl dispatch "hl.dsp.focus({ window = \"pid:$term\" })"
+wait_for '.location=="here" and .canSubmit and .sent==0'
+[[ ! -s $work/typed ]]
+hyprctl dispatch 'hl.dsp.global("hyprdikta:activate")'
+wait_for '.phase=="idle" and (.shown|not)'
+[[ $(grep -o 'And so my fellow Americans' "$work/typed" | wc -l) == 1 ]]
+[[ ! -s $work/other && $(wc -l < "$work/typed") == 0 ]]
+if grep -q $'\r' "$work/typed"; then exit 1; fi
+echo "On Stop held the first commit and inserted once without Enter."
 scripts/hotkey remove
 hyprctl -j binds | jq -e 'all(.[]; .description!="Dictate with HyprDikta")'
 if grep -E 'ReferenceError|TypeError|Binding loop|Failed to load' "$work/app.log"; then exit 1; fi

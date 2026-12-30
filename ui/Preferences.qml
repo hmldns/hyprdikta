@@ -64,11 +64,17 @@ FloatingWindow {
                     checked: window.settings.immediate
                     onClicked: window.change("immediate", !window.settings.immediate)
                 }
-                CheckRow {
+                Choice {
+                    theme: window.theme
                     width: parent.width
-                    label: "Live terminal insertion"
-                    checked: window.settings.live
-                    onClicked: window.change("live", !window.settings.live)
+                    label: "Terminal insertion"
+                    options: [
+                        {value:"live", label:"Live"},
+                        {value:"on-stop", label:"On Stop"},
+                        {value:"review", label:"Review first"}
+                    ]
+                    value: window.settings.insertion
+                    onChanged: value => window.change("insertion", value)
                 }
                 CheckRow {
                     width: parent.width

@@ -8,9 +8,15 @@ ShellRoot {
     id: app
     Look { id: look }
     property var snapshot: null
-    property var prefs: ({language:"en", immediate:true, live:true, keepOpen:false, preview:"off", speechIndicator:true, dock:"bottom-left", swipe:true, fadeIdle:true, transparency:70, fadeDelay:2})
+    property var prefs: ({language:"en", immediate:true, insertion:"live", keepOpen:false, preview:"off", speechIndicator:true, dock:"bottom-left", swipe:true, fadeIdle:true, transparency:70, fadeDelay:2})
     property int serial: 0
     readonly property var candidate: Hyprland.activeToplevel?.lastIpcObject
+    // Quickshell may have no active toplevel until the first focus event.
+    // Until then the service has already queried the active window at Start.
+    // Stop & Enter independently rechecks it before accepting the command.
+    property bool seenFocusEvent: false
+    readonly property bool terminalFocused: !!target?.terminal && location === "here"
+        && (candidate?.address ? candidate.address === "0x"+target.address : !seenFocusEvent)
     readonly property string candidateName: candidate?.class || "Focus a window"
     property bool shown: false
     property bool expanded: false
@@ -24,14 +30,14 @@ ShellRoot {
     readonly property bool ready: socket.connected && snapshot !== null
     readonly property bool recording: phase === "recording"
     readonly property bool hasWords: !!(session.sent.trim() || session.pending.trim() || session.partial.trim())
-    // Remember the actual recording layout. Finishing disarms Live before
+    // Remember the actual recording layout. Submission disarms delivery before
     // the result arrives, and preferences may have changed in the meantime.
     property var recordedLayout: null
     readonly property bool idle: phase === "sent" || phase === "idle"
     readonly property bool busy: phase === "starting" || phase === "finishing" || phase === "submitting"
     readonly property bool closed: location === "closed" || location === "blocked"
     readonly property bool away: location !== "here"
-    readonly property bool held: !session.armed || away
+    readonly property bool held: !session.armed || away || (recording && session.insertion === "on-stop")
     readonly property string issue: problem || session.error || snapshot?.notice || ""
     readonly property bool showWords: prefs.preview !== "off" || revealed
     readonly property bool full: expanded || prefs.preview === "full"
@@ -46,6 +52,7 @@ ShellRoot {
         if (phase === "starting") return "Starting microphone…"
         if (phase === "finishing") return "Finishing…"
         if (phase === "submitting") return "Sending Enter…"
+        if (recording && session.insertion === "on-stop") return "Recording · Insert on Stop"
         if (recording) return "Recording · " + (session.armed ? (away ? "Waiting" : "Live") : "Review")
         return "Ready"
     }
@@ -76,7 +83,7 @@ ShellRoot {
     onLocationChanged: wakeToolbar()
     onRecordingChanged: {
         if (recording) {
-            recordedLayout={id:session.id, live:session.armed}
+            recordedLayout={id:session.id, armed:session.armed}
             captureStart=Date.now(); elapsed=0; levels=[]
         }
         wakeToolbar()
@@ -211,6 +218,7 @@ ShellRoot {
     Connections {
         target: Hyprland
         function onRawEvent(event) {
+            if (event.name === "activewindowv2") app.seenFocusEvent=true
             if (event.name === "configreloaded" && Quickshell.env("HYPRDIKTA_BIND") === "1") bindKey.running=true
             if (app.target && !app.idle && ["activewindowv2","closewindow","workspacev2"].includes(event.name))
                 check.restart()
@@ -252,7 +260,7 @@ ShellRoot {
                 transparency:app.prefs.transparency, canSubmit:submitKey.enabled, submitX:submitKey.mapToItem(null,22,22).x, submitY:submitKey.mapToItem(null,22,22).y,
                 enterSkipped:app.session.error.startsWith("Enter skipped"), seconds:app.elapsed, timer:clockLabel.visible, canReturn:returnKey.enabled, targetInk:String(returnKey.tint),
                 returnX:returnKey.mapToItem(null,22,22).x, returnY:returnKey.mapToItem(null,22,22).y,
-                previewMode:app.prefs.preview, rolling:ticker.visible, indicator:ticker.visible ? panel.signalState : "off",
+                insertion:app.session.insertion, previewMode:app.prefs.preview, rolling:ticker.visible, indicator:ticker.visible ? panel.signalState : "off",
                 sideTranscript:transcript.visible, cardOpen:card.visible, lineSize:line.font.pixelSize,
                 lineX:ticker.mapToItem(wave,0,0).x, lineY:ticker.mapToItem(wave,0,0).y,
                 lineWidth:ticker.width, waveWidth:wave.width, waveHeight:wave.height,
@@ -572,9 +580,8 @@ ShellRoot {
                     }
                     Key {
                         id: submitKey
-                        visible: panel.capturing ? panel.view.armed : panel.stopped && app.recordedLayout.live
-                        enabled: visible && app.recording && app.hasWords && !app.away && !settingsWindow.visible && !!app.target?.terminal
-                            && app.candidate?.address === "0x"+app.target.address
+                        visible: panel.capturing ? panel.view.armed : panel.stopped && app.recordedLayout.armed
+                        enabled: visible && app.recording && app.hasWords && !settingsWindow.visible && app.terminalFocused
                         symbol: "submit"
                         label: app.recording && !app.hasWords && !app.expanded ? "Waiting for speech" : "Stop & Enter"
                         onClicked: if (enabled) app.send("stop-enter")
