@@ -4,7 +4,9 @@
 
 ![The hyprdikta toolbar beside a second dictated prompt in Codex asking to check that everything is committed](docs/images/dictation.png)
 
-hyprdikta started on a Legion Tab Gen 5 to make writing long prompts easier without a keyboard. It works on desktop too. TinyASR transcribes English, Russian and Ukrainian on your device. You can dictate offline and reconnect when you're ready to send a prompt.
+hyprdikta started on a Legion Tab Gen 5 to make writing long prompts easier without a keyboard. It works on desktop too. You can dictate offline and reconnect when you're ready to send a prompt.
+
+[TinyASR](https://huggingface.co/TelegramMessenger/TinyASR) covers 75 languages and script variants across multiple packs. hyprdikta currently ships the [English, Russian and Ukrainian pack](docs/guide.md#language-packs).
 
 ## Install
 

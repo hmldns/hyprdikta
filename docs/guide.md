@@ -20,6 +20,12 @@ hyprdikta show
 
 Installation starts the services in this session with the microphone off. Keep `~/.local/bin` on PATH. Use the app menu or `hyprdikta show` to see the controls without recording. The vertical toolbar starts with a microphone. Tap the chevron for labeled actions. Use the sliders icon or `hyprdikta settings` to choose activation, terminal insertion, preview, corner, swipe, language and whether the panel stays open.
 
+## Language packs
+
+Choose **English**, **Русский** or **Українська** in Settings before recording. English is the initial default. The app remembers your choice and uses one language per recording.
+
+The [pinned TinyASR revision](https://github.com/dkaraush/tinyasr/tree/c2e03f26442ab2e4b9e14c3919a85eede2f86d84/models) contains 38 speech recognition packs, including options for Spanish, German, Japanese and many other languages. hyprdikta downloads only `en-ru-uk.tzf` and the voice activity detector. The engine and Settings currently support that single pack. Copying another pack into the models folder won't enable it.
+
 ## First dictation
 
 1. Focus an empty terminal prompt. Press **Super+Shift+D**, run `hyprdikta` or swipe up from the bottom-left corner while the widget is hidden. By default, activation starts recording immediately.
