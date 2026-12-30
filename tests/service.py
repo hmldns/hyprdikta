@@ -67,6 +67,7 @@ with tempfile.TemporaryDirectory(prefix="hd-test.", dir="/tmp") as work:
         HYPRLAND_INSTANCE_SIGNATURE="fixture",
         HOME=work,
         XDG_CONFIG_HOME=work,
+        XDG_STATE_HOME=str(tmp / "state"),
         WAYLAND_DISPLAY=work + "/wayland-test",
         PATH=f"{tmp}:{root}/tests:/usr/bin",
         HYPRDIKTA_FIXTURE=str(root / "spikes/tinyasr/assets/jfk.wav"),
@@ -121,6 +122,12 @@ with tempfile.TemporaryDirectory(prefix="hd-test.", dir="/tmp") as work:
             }
             data.update(params)
             client.sendall((json.dumps(data) + "\n").encode())
+
+        def history(op, **params):
+            send("history", history=dict(op=op, **params))
+            receive()
+            assert state["request"] == generation
+            return state["history"]
 
         def until(test, limit=10):
             deadline = time.monotonic() + limit
@@ -273,6 +280,24 @@ with tempfile.TemporaryDirectory(prefix="hd-test.", dir="/tmp") as work:
         until(lambda: session["phase"] == "sent")
         receive()
         assert (tmp / "typed").read_text() == expected
+        db = tmp / "state/hyprdikta/history.sqlite3"
+        assert db.stat().st_mode & 0o777 == 0o600
+        assert db.parent.stat().st_mode & 0o777 == 0o700
+        assert state["settings"]["historyDays"] == 3
+        items = history("list", page=0)["items"]
+        assert len(items) == 1 and items[0]["verdict"] == "inserted"
+        key = items[0]["id"]
+        opened = history("open", entry=key)
+        assert opened["item"]["text"] == expected
+        assert "error" in history("insert", entry=key, token=opened["token"], destination="0x2")
+        assert (tmp / "typed").read_text() == expected
+        opened = history("open", entry=key)
+        repeat = dict(entry=key, token=opened["token"], destination="0x1")
+        assert history("insert", **repeat)["inserted"]
+        assert "error" in history("insert", **repeat)
+        assert history("list", page=0)["items"] == items
+        assert (tmp / "typed").read_text() == expected * 2
+        assert session["phase"] == "sent"
         send("start")
         until(lambda: session["phase"] == "recording")
         client.close()
@@ -281,6 +306,30 @@ with tempfile.TemporaryDirectory(prefix="hd-test.", dir="/tmp") as work:
         client, stream = connect()
         receive()
         assert session["phase"] == "idle" and not session["pending"]
+        # Kill the service mid-utterance. Reconnection must not type anything.
+        send("start")
+        until(lambda: session["partial"])
+        proc.kill()
+        proc.wait(timeout=3)
+        client.close()
+        stream.close()
+        with log.open("ab") as diagnostics:
+            proc = subprocess.Popen([tmp / "engine", args.models], env=env, stderr=diagnostics)
+        for _ in range(150):
+            try:
+                client, stream = connect()
+                break
+            except (ConnectionRefusedError, FileNotFoundError):
+                time.sleep(.025)
+        receive()
+        assert session["phase"] == "idle" and "history" not in state
+        recovered = history("list", page=0)["items"]
+        assert len(recovered) == 2 and recovered[0]["verdict"] == "interrupted"
+        assert recovered[0]["text"] and recovered[1] == items[0]
+        assert history("delete", entry=recovered[0]["id"])["deleted"]
+        assert history("list", page=0)["items"] == items
+        assert (tmp / "typed").read_text() == expected * 2
+        print("History crash recovery, private storage, single replay, focus and deletion passed.")
         # Inject a partial write followed by a failure. No future request may replay it.
         previous = (tmp / "typed").read_text()
         executable("hyprdikta-type", 'printf 1; head -c 1 >>"$HOME/typed"\nexit 1')

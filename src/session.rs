@@ -60,6 +60,8 @@ pub struct Settings {
     pub fade_idle: bool,
     pub transparency: u8,
     pub fade_delay: u8,
+    pub save_history: bool,
+    pub history_days: u8,
 }
 impl Default for Settings {
     fn default() -> Self {
@@ -75,6 +77,8 @@ impl Default for Settings {
             fade_idle: true,
             transparency: 70,
             fade_delay: 2,
+            save_history: true,
+            history_days: 3,
         }
     }
 }
@@ -132,6 +136,10 @@ pub struct Session {
     pub partial: String,
     pub error: String,
     pub uncertain: bool,
+    #[serde(skip)]
+    pub submitted: bool,
+    #[serde(skip)]
+    pub revised: bool,
     #[serde(skip)]
     pub control: Control,
 }
@@ -223,6 +231,7 @@ impl Session {
                     self.pending = rest.into()
                 } else {
                     self.uncertain = true;
+                    self.revised = true;
                     self.pending = text;
                     self.fail("Final text revises words already sent. Check the destination before copying the revised transcript.")
                 }

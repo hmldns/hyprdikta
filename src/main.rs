@@ -9,6 +9,7 @@ macro_rules! diagnostic {
 
 mod audio;
 mod focus;
+mod history;
 mod packs;
 mod session;
 mod target;
@@ -47,6 +48,7 @@ enum Action {
     GoTo,
     Check,
     Configure,
+    History,
 }
 #[derive(Deserialize)]
 struct Command {
@@ -57,6 +59,7 @@ struct Command {
     #[serde(default)]
     meter: bool,
     settings: Option<Settings>,
+    history: Option<history::Request>,
 }
 
 #[derive(Serialize)]
@@ -72,6 +75,11 @@ struct State {
     #[serde(skip)]
     languages: Vec<packs::Language>,
     notice: String,
+    #[serde(skip)]
+    store: history::History,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    history: Option<serde_json::Value>,
+    history_failed: bool,
 }
 impl Location {
     fn update(&mut self, id: u64, next: Self) {
@@ -84,6 +92,11 @@ impl Location {
 
 impl State {
     fn snapshot(&mut self, stream: &mut UnixStream) -> io::Result<()> {
+        self.store.checkpoint(&self.session, false);
+        if matches!(self.session.phase, Phase::Sent | Phase::Error) {
+            self.store.finish();
+        }
+        self.history_failed = self.store.failed;
         self.sequence += 1;
         // Send choices once per connection, never on each partial transcript.
         #[derive(Serialize)]
@@ -97,6 +110,7 @@ impl State {
             state: self,
             languages: (self.sequence == 1).then_some(&self.languages),
         })?;
+        self.history = None;
         data.push(b'\n');
         stream.write_all(&data)
     }
@@ -113,6 +127,10 @@ impl State {
         } else {
             None
         };
+        // Persist confirmed words before invoking the external typing helper.
+        if writing && !self.session.pending.is_empty() {
+            self.store.checkpoint(&self.session, false);
+        }
         self.location.update(self.session.id, target.location());
         let s = &mut self.session;
         if matches!(self.location, Location::Closed | Location::Blocked) {
@@ -229,21 +247,34 @@ impl Controller {
             );
         }
         match cmd.action {
+            Action::History => {
+                if matches!(s.phase, Phase::Idle | Phase::Sent)
+                    && let Some(req) = cmd.history
+                {
+                    state.history = Some(state.store.request(req, cmd.request));
+                }
+            }
             Action::Configure => {
                 if let Some(prefs) = cmd.settings {
-                    if !state.languages.iter().any(|l| l.value == prefs.language) {
+                    if !matches!(prefs.history_days, 1 | 3 | 7 | 30) {
+                        state.notice = "Select a valid history duration.".into();
+                    } else if !state.languages.iter().any(|l| l.value == prefs.language) {
                         state.notice = "Choose an installed recognition language.".into();
                     } else if let Err(error) = save(&self.preferences, &prefs) {
                         diagnostic!("event=settings_failed kind={:?}", error.kind());
                         state.notice =
                             "Unable to save settings. Check the configuration directory.".into()
                     } else {
+                        if prefs.history_days != state.settings.history_days {
+                            state.store.retain(prefs.history_days);
+                        }
                         state.settings = prefs;
                         state.notice.clear()
                     }
                 }
             }
             Action::Start if matches!(s.phase, Phase::Idle | Phase::Sent) => {
+                state.store.begin(state.settings.save_history);
                 let id = s.id + 1;
                 diagnostic!("event=start session={id}");
                 state.target = None;
@@ -328,6 +359,8 @@ impl Controller {
                 }
             }
             Action::Cancel => {
+                state.store.checkpoint(s, true);
+                state.store.finish();
                 self.enter = None;
                 s.control.cancel();
                 self.events = None;
@@ -415,7 +448,10 @@ impl Controller {
             result.is_ok()
         );
         match result {
-            Ok(()) => state.session.settle(),
+            Ok(()) => {
+                state.session.submitted = true;
+                state.session.settle()
+            }
             Err(reason) => {
                 if let Some(target) = &state.target {
                     state.location.update(state.session.id, target.location());
@@ -431,9 +467,14 @@ impl Controller {
         self.state.snapshot(&mut stream)?;
         let mut checked = Instant::now();
         let mut metered = Instant::now();
+        let mut cleanup = Instant::now();
         let mut submit_at = Instant::now();
         loop {
             use mpsc::RecvTimeoutError::*;
+            if cleanup.elapsed() >= Duration::from_secs(60) {
+                self.state.store.maintenance();
+                cleanup = Instant::now();
+            }
             let busy = self.events.is_some() || self.state.session.phase == Phase::Waiting;
             // Keep receiving Cancel, Stop and disconnects during the gap.
             let submitting = self.state.session.phase == Phase::Submitting;
@@ -442,7 +483,7 @@ impl Controller {
             } else if busy {
                 Duration::from_millis(15)
             } else {
-                Duration::from_secs(3600)
+                Duration::from_secs(60)
             };
             match commands.recv_timeout(timeout) {
                 Ok(cmd) => {
@@ -530,6 +571,11 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         .join("hyprdikta");
     fs::create_dir_all(&config)?;
     let preferences = config.join("settings.json");
+    let history_dir = env::var_os("XDG_STATE_HOME")
+        .map(PathBuf::from)
+        .filter(|p| p.is_absolute())
+        .unwrap_or_else(|| PathBuf::from(env::var_os("HOME").unwrap()).join(".local/state"))
+        .join("hyprdikta");
     let languages = packs::installed(&model_dir);
     let worker = audio::worker(model_dir)?;
     let server = UnixListener::bind(&path)?;
@@ -559,6 +605,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             session: Session::default(),
             target: None,
             location: Location::Unavailable,
+            store: history::History::open(&history_dir, settings.history_days),
+            history: None,
+            history_failed: false,
             settings,
             languages: languages.clone(),
             notice,
