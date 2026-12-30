@@ -125,7 +125,7 @@ with tempfile.TemporaryDirectory(prefix="hd-test.", dir="/tmp") as work:
 
         def history(op, **params):
             send("history", history=dict(op=op, **params))
-            receive()
+            until(lambda: state["request"] == generation)
             assert state["request"] == generation
             return state["history"]
 
@@ -309,6 +309,12 @@ with tempfile.TemporaryDirectory(prefix="hd-test.", dir="/tmp") as work:
         # Kill the service mid-utterance. Reconnection must not type anything.
         send("start")
         until(lambda: session["partial"])
+        assert history("list", page=0)["items"] == items
+        preview = history("open", entry=key)
+        assert preview["item"]["text"] == expected
+        blocked = history("insert", entry=key, token=preview["token"], destination="0x1")
+        assert "Finish" in blocked["error"] and session["phase"] == "recording"
+        assert (tmp / "typed").read_text() == expected * 2
         proc.kill()
         proc.wait(timeout=3)
         client.close()

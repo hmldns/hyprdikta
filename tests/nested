@@ -64,7 +64,7 @@ sed -i '/^            Hyprland.refreshToplevels()/a\            console.log("Rec
 # synthetic press through the same MultiPointTouchArea in this test copy only.
 sed -i 's/mouseEnabled: false/mouseEnabled: true/' "$panel/shell.qml"
 # Test coordinates stay in the disposable shell. No transcript enters IPC metrics.
-sed -i '/^                moreX:/i\                historyX:historyKey.mapToItem(null,32,22).x, historyY:historyKey.mapToItem(null,32,22).y, copyX:historyPane.copyPoint().x, copyY:historyPane.copyPoint().y, historyCopied:historyPane.message.startsWith("Copied to clipboard") && Quickshell.clipboardText===historyPane.selected?.text, historyList:historyPane.rows.length>0, historyDetail:!!historyPane.selected, historyReady:historyPane.canInsert, historyInserted:historyPane.message.startsWith("Inserted once"), firstX:historyPane.first().x, firstY:historyPane.first().y, reuseX:historyPane.reuse().x, reuseY:historyPane.reuse().y,' "$panel/shell.qml"
+sed -i '/^                moreX:/i\                recordX:recordKey.mapToItem(null,22,22).x, recordY:recordKey.mapToItem(null,22,22).y, historyX:historyKey.mapToItem(null,32,22).x, historyY:historyKey.mapToItem(null,32,22).y, copyX:historyPane.copyPoint().x, copyY:historyPane.copyPoint().y, historyCopied:historyPane.message.startsWith("Copied to clipboard") && Quickshell.clipboardText===historyPane.selected?.text, historyList:historyPane.rows.length>0, historyDetail:!!historyPane.selected, historyReady:historyPane.canInsert, historyInserted:historyPane.message.startsWith("Inserted once"), firstX:historyPane.first().x, firstY:historyPane.first().y, reuseX:historyPane.reuse().x, reuseY:historyPane.reuse().y,' "$panel/shell.qml"
 sed -i '/id: root$/a\    function copyPoint() {return copyButton.mapToItem(null,24,22)}\n    function first() {return entries.mapToItem(null,42,24)}\n    function reuse() {return insertButton.mapToItem(null,24,22)}' "$panel/HistoryPane.qml"
 sed -i '/text:"Copy"$/a\            id: copyButton' "$panel/HistoryPane.qml"
 sed -i '/text:"Insert again"$/a\            id: insertButton' "$panel/HistoryPane.qml"
@@ -336,6 +336,32 @@ hyprctl -j activewindow | jq -e --argjson pid "$term" '.pid==$pid'
 tap_control more
 wait_for '(.expanded|not) and (.historyList|not)'
 echo "History preview, copy, single reuse and unchanged terminal focus passed."
+ipc cancel
+wait_for '.phase=="idle" and (.shown|not)'
+sleep .25
+ipc history
+wait_for '.phase=="idle" and .shown and .historyOpen and .historyList'
+sleep .35
+tap_control record
+wait_for '.phase=="recording" and (.historyOpen|not) and .seconds>=1'
+sleep .3
+tap_control more
+wait_for '.expanded'
+sleep .25
+tap_control history
+wait_for '.phase=="recording" and .historyOpen and .historyList and (.historyReady|not)'
+sleep .3
+tap_control first
+wait_for '.historyDetail and (.historyReady|not)'
+sleep .3
+tap_control copy
+wait_for '.historyCopied and .phase=="recording" and (.historyReady|not)'
+ipc stop
+wait_for '.phase=="sent" and .historyDetail and .historyReady'
+ipc cancel
+wait_for '.phase=="idle" and (.shown|not)'
+sleep .3
+echo "Direct History and browsing during capture passed."
 ipc settings
 wait_for '.settings'
 sleep .4

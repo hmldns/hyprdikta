@@ -8,6 +8,7 @@ Item {
     required property string destination
     required property string appName
     required property int days
+    required property bool idle
     signal request(var payload)
     signal back()
     implicitHeight: header.implicitHeight+footer.implicitHeight+2*theme.gap+
@@ -21,7 +22,7 @@ Item {
     property bool warning: false
     property bool waiting: false
     property bool confirmDelete: false
-    readonly property bool canInsert: !!destination && !!token && !waiting
+    readonly property bool canInsert: idle && !!destination && !!token && !waiting
     readonly property var names: ({inserted:"Inserted", submitted:"Submitted", cancelled:"Cancelled",
         pending:"Pending", partial:"Partial", failed:"Failed", interrupted:"Interrupted"})
     function ink(status) {
@@ -117,7 +118,8 @@ Item {
         }
         Caption {
             width: parent.width
-            text: root.selected ? "Copy replaces the clipboard. Insert again types the full text without Enter."
+            text: !root.idle ? "Browse and copy earlier dictations. Finish the current run to insert again."
+                : root.selected ? "Copy replaces the clipboard. Insert again types the full text without Enter."
                 : "Tap text to preview or copy. The arrow inserts the full text without Enter."
         }
         Caption {
@@ -126,6 +128,7 @@ Item {
             maximumLineCount: 1
             wrapMode: Text.NoWrap
             color:root.theme.accent
+            visible: root.idle
             text: root.destination ? "Insert again → "+root.appName : "Focus a window to insert"
         }
         Caption {
@@ -151,7 +154,7 @@ Item {
         Caption {
             anchors.centerIn: parent
             visible: !root.waiting && !root.rows.length && !root.message
-            text: "No saved dictations"
+            text: root.idle ? "No saved dictations" : "No earlier dictations"
         }
         delegate: Item {
             id: row

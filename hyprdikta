@@ -8,8 +8,8 @@ if [[ ! -e $panel/shell.qml ]]; then
 fi
 case ${1:-activate} in
     status|metrics|stop|hold|cancel) ipc "$1"; exit ;;
-    activate|show|settings) ;;
-    *) echo "Usage: hyprdikta [activate|show|settings|status|metrics|stop|hold|cancel]" >&2; exit 2 ;;
+    activate|show|history|settings) ;;
+    *) echo "Usage: hyprdikta [activate|show|history|settings|status|metrics|stop|hold|cancel]" >&2; exit 2 ;;
 esac
 systemctl --user start hyprdikta.service hyprdikta-ui.service
 for attempt in {1..50}; do

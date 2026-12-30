@@ -80,7 +80,7 @@ If you stop during silence, the widget stays open with **No speech detected**. T
 
 ## History
 
-Run `hyprdikta show` or use the app menu to open the toolbar without starting a recording. While idle, choose **More → History**. Each run with words appears once, newest first. A timestamp, icon and short preview identify the original outcome. Tap a row to read the full text.
+Choose the **More** chevron and tap **History** at the top of the side panel, or run `hyprdikta history` to open it directly without starting the microphone. You can browse and copy earlier entries during dictation. Finish the current run before using **Insert again**. Each run with words appears once, newest first. A timestamp, icon and short preview identify the original outcome. Tap a row to read the full text.
 
 | Status | What happened |
 | --- | --- |

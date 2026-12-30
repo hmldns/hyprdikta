@@ -192,8 +192,17 @@ impl History {
         self.row = None;
     }
 
-    pub fn request(&mut self, req: Request, serial: u64) -> Value {
+    pub fn request(&mut self, req: Request, serial: u64, idle: bool) -> Value {
         let previous = self.offered.take();
+        match req {
+            Request::Insert { .. } if !idle => {
+                return json!({"error":"Finish the current dictation before inserting."});
+            }
+            Request::Open { entry } | Request::Delete { entry } if self.row == Some(entry) => {
+                return json!({"error":"This dictation is still in progress."});
+            }
+            _ => {}
+        }
         match self.query(req, serial, previous) {
             Ok(value) => value,
             Err(_) => json!({"error":"History is unavailable. Check local storage."}),
@@ -212,10 +221,13 @@ impl History {
             Request::List { page } => {
                 let mut stmt = db.prepare(
                     "SELECT id, started, verdict, substr(body,1,120), sent, updated
-                    FROM runs ORDER BY id DESC LIMIT ?1 OFFSET ?2",
+                    FROM runs WHERE id!=?3 ORDER BY id DESC LIMIT ?1 OFFSET ?2",
                 )?;
                 let mut items = stmt
-                    .query_map([PAGE + 1, i64::from(page) * PAGE], |r| entry(r, self.days))?
+                    .query_map(
+                        [PAGE + 1, i64::from(page) * PAGE, self.row.unwrap_or(0)],
+                        |r| entry(r, self.days),
+                    )?
                     .collect::<Result<Vec<_>, _>>()?;
                 drop(stmt);
                 let more = items.len() > PAGE as usize;
@@ -309,7 +321,28 @@ mod tests {
         }
     }
     fn list(h: &mut History) -> Value {
-        h.request(Request::List { page: 0 }, 1)["items"].take()
+        // Inspect checkpoints as they would appear after a lost connection.
+        let active = h.row.take();
+        let rows = h.request(Request::List { page: 0 }, 1, true)["items"].take();
+        h.row = active;
+        rows
+    }
+    #[test]
+    fn active_run_is_private_and_protected() {
+        let mut h = history();
+        let mut s = Session::new(1, Insertion::Live);
+        s.event(Partial("still recording".into()));
+        h.checkpoint(&s, false);
+        let entry = h.row.unwrap();
+        assert_eq!(
+            h.request(Request::List { page: 0 }, 1, false)["items"],
+            json!([])
+        );
+        for req in [Request::Open { entry }, Request::Delete { entry }] {
+            assert!(h.request(req, 2, false)["error"].is_string());
+        }
+        h.finish();
+        assert_eq!(list(&mut h)[0]["text"], "still recording");
     }
     #[test]
     fn one_row_follows_edits_and_delivery() {

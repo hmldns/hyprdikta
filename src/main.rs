@@ -248,10 +248,9 @@ impl Controller {
         }
         match cmd.action {
             Action::History => {
-                if matches!(s.phase, Phase::Idle | Phase::Sent)
-                    && let Some(req) = cmd.history
-                {
-                    state.history = Some(state.store.request(req, cmd.request));
+                if let Some(req) = cmd.history {
+                    let idle = matches!(s.phase, Phase::Idle | Phase::Sent);
+                    state.history = Some(state.store.request(req, cmd.request, idle));
                 }
             }
             Action::Configure => {

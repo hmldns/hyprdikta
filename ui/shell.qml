@@ -195,12 +195,18 @@ ShellRoot {
         if (next.request>=serial) prefs=next.settings
         if (prev!==phase) {
             if (phase==="sent") {
-                shown=prefs.keepOpen || !!next.historyFailed
-                if (shown) {
+                shown=historyOpen || prefs.keepOpen || !!next.historyFailed
+                if (historyOpen) {
+                    panel.outgoing=null
+                    if (!historyPane.selected) historyPane.list(0)
+                } else if (shown) {
                     panel.outgoing=null
                     clearView()
                 } else send("cancel")
-            } else if (!idle) shown=true
+            } else if (!idle) {
+                if (phase==="error") historyOpen=false
+                shown=true
+            }
         }
     }
     Socket {
@@ -258,6 +264,12 @@ ShellRoot {
         target: "dictation"
         function activate(): void { app.activate() }
         function openPanel(): void { app.shown=true }
+        function history(): void {
+            settingsWindow.visible=false
+            app.shown=true
+            app.expanded=true
+            app.historyOpen=true
+        }
         function settings(): void { settingsWindow.visible=true }
         function status(): string { return app.ready ? app.phase : "offline" }
         function metrics(): string {
@@ -278,7 +290,7 @@ ShellRoot {
                 moreX:moreKey.mapToItem(null,22,22).x, moreY:moreKey.mapToItem(null,22,22).y,
                 hideX:hidePreview.mapToItem(null,22,22).x, hideY:hidePreview.mapToItem(null,22,22).y,
                 queued:app.session.pending.length, partial:app.session.partial.length,
-                language:app.prefs.language, dock:app.prefs.dock, expanded:app.expanded, preview:transcript.visible, panelWidth:panel.width, panelHeight:panel.height, barWidth:bar.width, bodySize:look.body})
+                historyOpen:app.historyOpen, language:app.prefs.language, dock:app.prefs.dock, expanded:app.expanded, preview:transcript.visible, panelWidth:panel.width, panelHeight:panel.height, barWidth:bar.width, bodySize:look.body})
         }
         function stop(): void { app.send("stop") }
         function hold(): void { app.send(app.phase==="waiting" ? "review" : "stop-only") }
@@ -679,6 +691,7 @@ ShellRoot {
                 visible: app.historyOpen && app.shown
                 theme: look
                 days: app.prefs.historyDays ?? 3
+                idle: app.idle
                 destination: app.candidate?.address || ""
                 appName: app.candidateName
                 onRequest: payload=>app.send("history",null,payload)
@@ -699,6 +712,15 @@ ShellRoot {
                     id: content
                     width: page.width
                     spacing: app.expanded ? look.gap : panel.pad
+                    ActionButton {
+                        id: historyKey
+                        visible: app.expanded && !settingsWindow.visible
+                        enabled: app.ready
+                        theme: look
+                        width: parent.width
+                        text: "History"
+                        onClicked: app.historyOpen=true
+                    }
                     Label {
                         visible: app.expanded || app.phase==="starting" || !app.ready || (settingsWindow.visible && panel.atRest)
                         width: parent.width
@@ -731,15 +753,6 @@ ShellRoot {
                             Quickshell.clipboardText=app.session.sent
                             app.copied=true
                         }
-                    }
-                    ActionButton {
-                        id: historyKey
-                        visible: app.expanded && app.idle && !settingsWindow.visible
-                        enabled: app.ready
-                        theme: look
-                        width: parent.width
-                        text: "History"
-                        onClicked: app.historyOpen=true
                     }
                     ActionButton {
                         id: resetKey
