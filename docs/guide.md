@@ -4,7 +4,7 @@
 
 ## Requirements
 
-- **Build** with Python 3.11+, Bash, GNU coreutils, gzip, recent Git with `clone --revision`, a C toolchain, a linker and current stable Rust with Cargo. The installer fetches pinned TinyASR source into the ignored `spikes/tinyasr/upstream` directory, verifies the model checksums and builds the locked dependencies. The first build needs network access.
+- **Build** with GNU Make, Python 3.11+, Bash, GNU coreutils, gzip, recent Git with `clone --revision`, a C toolchain, a linker and current stable Rust with Cargo. The installer fetches pinned TinyASR source into the ignored `spikes/tinyasr/upstream` directory, verifies the model checksums and builds the locked dependencies. The first build needs network access.
 - **Run** in a Linux Hyprland session with the Lua API, Wayland virtual keyboard support, systemd user services, PipeWire (`pw-record`), Quickshell (`qs` with Hyprland and Wayland support) and Qt Quick Controls and Shapes. Installation also uses sed. Make sure the session and user service manager can find `qs`, `python3`, `pw-record`, `timeout` and `hyprctl` on PATH. Dictation works offline.
 - **Optional** Omarchy styling is detected at install time. The plain Qt widget works without Omarchy. The app has no dependency on a particular tablet, custom gesture plugin, cloud account, Codex or Filmctl.
 
@@ -13,8 +13,8 @@
 ```sh
 git clone https://github.com/hmldns/hyprdikta.git
 cd hyprdikta
-./manage install
-./manage verify
+make install
+make verify
 hyprdikta show
 ```
 
@@ -67,10 +67,10 @@ If you stop during silence, the widget stays open with **No speech detected**. T
 ## Desktop and lifecycle
 
 - `hyprdikta status` and `hyprdikta metrics` show state without transcript content. `hyprdikta stop`, `hold` and `cancel` control the current session.
-- `./manage start`, `stop`, `restart` and `status` control the engine and widget. Login startup is opt-in with `./manage enable`. Use `./manage disable` to reverse it.
+- `make start`, `make stop`, `make restart` and `make status` control the engine and widget. Login startup is opt-in with `make enable`. Use `make disable` to reverse it.
 - The widget registers a session shortcut and skips conflicts. Set a chord such as `SUPER + ALT + D` or `off` in `~/.config/hyprdikta/hotkey` and restart the services. Settings live in `settings.json` alongside it, respecting `XDG_CONFIG_HOME`. The optional swipe surface occupies the bottom-left 64 × 10 logical pixels while hidden and idle.
-- Omarchy controls load from the installed shell. To force the Qt fallback, run `HYPRDIKTA_THEME=plain ./manage install`. No desktop plugin or changes to packaged files are required.
-- Run `./manage install` again to update. The installer verifies managed files before replacement. `./manage uninstall` removes the launcher, desktop entry, service units, app and model copies. Preferences and the build cache in the checkout remain.
+- Omarchy controls load from the installed shell. To force the Qt fallback, run `HYPRDIKTA_THEME=plain make install`. No desktop plugin or changes to packaged files are required.
+- Run `make install` again to update. The installer verifies managed files before replacement. `make uninstall` removes the launcher, desktop entry, service units, app and model copies. Preferences and the build cache in the checkout remain.
 
 ## Diagnose a glitch
 

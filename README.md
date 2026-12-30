@@ -10,13 +10,13 @@ hyprdikta started on a Legion Tab Gen 5 to make writing long prompts easier with
 
 ## Install
 
-Build from source with Rust in a Hyprland session with PipeWire, Quickshell and systemd user services. Check the [full requirements](docs/guide.md#requirements) first. The initial build downloads the model. Omarchy is optional.
+Build with GNU Make and Rust. Run in a Hyprland session with PipeWire, Quickshell and systemd user services. Check the [full requirements](docs/guide.md#requirements) first. The initial build downloads the model. Omarchy is optional.
 
 ```sh
 git clone https://github.com/hmldns/hyprdikta.git
 cd hyprdikta
-./manage install
-./manage verify
+make install
+make verify
 ```
 
 ## Dictate
@@ -29,7 +29,7 @@ cd hyprdikta
 
 hyprdikta locks onto the original window. Keep the same tab and cursor position. If you switch away, queued words can appear as soon as you return.
 
-With `~/.local/bin` on your PATH, run `hyprdikta settings` to choose a language or review text before insertion. Use `./manage enable` to start at login.
+With `~/.local/bin` on your PATH, run `hyprdikta settings` to choose a language or review text before insertion. Use `make enable` to start at login.
 
 <details>
 <summary>Tablet benchmark · 11 seconds of prerecorded audio in 99 ms</summary>

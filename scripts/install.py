@@ -10,7 +10,7 @@ import sys
 import tempfile
 from pathlib import Path
 
-repo = Path(__file__).resolve().parent
+repo = Path(__file__).resolve().parents[1]
 os.chdir(repo)
 os.environ["PATH"] = str(Path.home() / ".cargo/bin") + os.pathsep + os.environ["PATH"]
 staged = bool(os.environ.get("DESTDIR"))
@@ -95,7 +95,6 @@ def install():
         verify()
     elif app.exists() or any(p.exists() or p.is_symlink() for p in external):
         sys.exit("Refusing to replace an unmanaged hyprdikta installation.")
-    build()
     app.parent.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(dir=app.parent) as tmp:
         dest = Path(tmp) / "app"
@@ -161,11 +160,5 @@ if __name__ == "__main__":
             verify()
         case ["uninstall"]:
             uninstall()
-        case ["start" | "stop" | "restart" | "status" as action]:
-            system(action, engine, widget)
-        case ["enable" | "disable" as action]:
-            system(action, widget)
         case _:
-            sys.exit(
-                "Usage: ./manage build|install|verify|start|stop|restart|status|enable|disable|uninstall"
-            )
+            sys.exit("Use make help to list available targets.")

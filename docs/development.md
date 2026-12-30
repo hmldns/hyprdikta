@@ -1,11 +1,11 @@
 # Development
 
-Start with the [requirements](guide.md#requirements). Run commands from the repository root. Run `./manage build` before invoking Cargo directly.
+Start with the [requirements](guide.md#requirements). Run commands from the repository root. Run `make build` before invoking Cargo directly. It prepares the models and runs the release build and Rust tests. Use `make help` for the full target list.
 
 ## Build and test
 
 ```sh
-./manage build
+make build
 ./spikes/tinyasr/setup
 python3 tests/service.py --long
 ./tests/nested
