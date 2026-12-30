@@ -1,6 +1,6 @@
 # hyprdikta design specification
 
-Applies to the first widget and its Settings window ([D7, D10, D17, D23–D26](requirements.md)). Use the current Omarchy popup and form controls as the visual reference. The [loop spike](../spikes/loop/README.md) demonstrates interaction. Its fixed colors, radii and dimensions do not define the production design.
+Applies to the first widget and its Settings window ([D7, D10, D17, D23–D26](requirements.md)). Use the current Omarchy popup and form controls as the visual reference. The [loop spike](../../spikes/loop/README.md) demonstrates interaction. Its fixed colors, radii and dimensions do not define the production design.
 
 ## 1. Source of truth
 

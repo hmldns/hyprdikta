@@ -34,7 +34,7 @@ The scratchpad and private test prompt can accept commits directly while another
 - **Stop only** during capture or **Review** while waiting disarms delivery. Return, inspect the prompt, then tap **Insert** or **Insert remaining**. **Discard** clears the queued text.
 - When the target is closed or the final transcript conflicts with earlier delivery, use **Copy text** and check the destination yourself. Copy replaces the clipboard. **Discard** drops the pending text.
 
-The [UX friction log](../../specs/spikes.md#ux-friction-log--d13d19) tracks which steps can be removed and which require confirmation.
+The [UX friction log](../../docs/specs/spikes.md#ux-friction-log--d13d19) tracks which steps can be removed and which require confirmation.
 
 ## Ordinary terminals
 

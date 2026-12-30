@@ -25,7 +25,7 @@ One offline fixture run measured **126 ms** to a cold service snapshot, **33 ms*
 
 ### Whole-app baseline
 
-Measured the release build at `e58ffce` on a Lenovo Legion Tab Y700 5th Gen with eight logical CPUs. Two [automated runs](../README.md#measure-the-whole-app) each launched a fresh engine and widget and replayed the same 11-second fixture three times. All six trials delivered text to the private terminal without Enter. The installed pair stayed running separately. No microphone or screen recording was used.
+Measured the release build at `e58ffce` on a Lenovo Legion Tab Y700 5th Gen with eight logical CPUs. Two [automated runs](../development.md#measure-the-whole-app) each launched a fresh engine and widget and replayed the same 11-second fixture three times. All six trials delivered text to the private terminal without Enter. The installed pair stayed running separately. No microphone or screen recording was used.
 
 | Workload | Average CPU, one core = 100% | Average share of all CPU time | Resident memory, median PSS per trial |
 |---|---:|---:|---:|
@@ -52,4 +52,4 @@ In a stress test with two raw Alacritty readers, switching focus during a long h
 - [ ] Assess real desktop delivery under rapid focus changes. Window identity is checked just before virtual typing. Verification and keystrokes cannot be atomic. **Sent** is a helper receipt. A window lock cannot identify a pane, selection, caret, password field or receiving program inside a terminal. Known sensitive classes and titles are blocked heuristically.
 - [ ] Verify opt-in login startup after an actual login. Reconnecting a lost widget starts empty. A restart discards the draft. There is no transcript recovery or automatic resend.
 
-See [installation, commands and test instructions](../README.md).
+See [installation and commands](../guide.md) and [test instructions](../development.md).

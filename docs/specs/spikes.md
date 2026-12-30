@@ -4,7 +4,7 @@ These small experiments isolate the highest risks before production adapters are
 
 ## S1 · Local recognition and streaming
 
-[D1–D5](requirements.md) · [Run the probe](../spikes/tinyasr/README.md)
+[D1–D5](requirements.md) · [Run the probe](../../spikes/tinyasr/README.md)
 
 On 2026-12-29, Rust 1.101.0 release build, TinyASR c2e03f2, English, beam 4, 11.00 s public JFK clip. Each configuration used one warm-up and seven timed decodes in one process. FFmpeg ran before the timed section. Model loading took roughly 111–114 ms separately.
 
@@ -21,7 +21,7 @@ Still measure microphone-to-display latency, cold and warm triggers, resident me
 
 ## S2 · Overlay focus
 
-[D6–D10](requirements.md) · [Run the nested experiment](../spikes/focus/README.md)
+[D6–D10](requirements.md) · [Run the nested experiment](../../spikes/focus/README.md)
 
 In nested Hyprland, a simulated pointer click reached a lower-left Quickshell layer with keyboard focus disabled. Alacritty remained active and received abc without Enter. A second click preserved a Qt TextInput selection. The result was exactly “left café 42 right”. This covers two controlled cases. Test physical touch, empty-space passthrough, fractional scale, rotation, workspace changes and keyboard coexistence before adopting this shape.
 
@@ -56,7 +56,7 @@ Start capture in A, switch to B and commit twice, once before Stop and once duri
 
 ### Window overlay experiment · D17
 
-The [loop marker](../spikes/loop/TargetMarker.qml) uses Quickshell’s built-in Hyprland IPC and a passive Wayland layer. It matches the locked address, PID and stable ID when available. It translates window bounds into output-local logical pixels and refreshes the client list every 180 ms only while recording. No compositor configuration or native plugin is needed. Geometry is only a visual hint. The delivery adapter independently checks the destination.
+The [loop marker](../../spikes/loop/TargetMarker.qml) uses Quickshell’s built-in Hyprland IPC and a passive Wayland layer. It matches the locked address, PID and stable ID when available. It translates window bounds into output-local logical pixels and refreshes the client list every 180 ms only while recording. No compositor configuration or native plugin is needed. Geometry is only a visual hint. The delivery adapter independently checks the destination.
 
 Run `spikes/loop/nested-terminal` with the sample installed. Check the microphone position inside the client corner diagonally opposite the panel before and after a tiling change, verify focus stays on the new window, click through the icon to the original and check removal on Stop. Verify that the microphone remains hidden when delivery is queued after Stop.
 
