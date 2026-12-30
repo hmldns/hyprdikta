@@ -76,11 +76,17 @@ FloatingWindow {
                     checked: window.settings.keepOpen
                     onClicked: window.change("keepOpen", !window.settings.keepOpen)
                 }
+                CheckRow {
+                    width: parent.width
+                    label: "Speech under waveform"
+                    checked: window.settings.speechIndicator
+                    onClicked: window.change("speechIndicator", !window.settings.speechIndicator)
+                }
                 Choice {
                     theme: window.theme
                     width: parent.width
                     label: "Transcript preview"
-                    options: [{value:"pending", label:"Pending only"}, {value:"rolling", label:"Rolling"}, {value:"full", label:"Full transcript"}, {value:"off", label:"Off"}]
+                    options: [{value:"pending", label:"Pending only"}, {value:"full", label:"Full transcript"}, {value:"off", label:"Off"}]
                     value: window.settings.preview
                     onChanged: value => window.change("preview",value)
                 }

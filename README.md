@@ -26,9 +26,9 @@ The crosshair stays in the toolbar. Green means the destination is focused. The 
 
 After two seconds without interaction, the compact toolbar fades over 1.1 seconds to 70% transparency, even during recording. Touch or move the pointer over it to restore it. The preview and microphone marker remain visible. Settings lets you turn off **Fade toolbar when idle**, adjust transparency from 0 to 90% and choose a delay from 1 to 30 seconds.
 
-Choose **Settings → Transcript preview → Rolling** for a single small line of recent speech beside the clock. Short phrases are centered. Longer phrases slide left as words arrive. The most recent words stay visible across pauses and delivery. **More** shows the running line beside the clock and waveform in the toolbar, with delivery details alongside. **Less** returns to the small line.
+**Speech under waveform** is on by default. Neutral dots mean the microphone is listening. Amber words scroll beneath the waveform while speech is provisional or waiting for insertion. A green check means words have been sent and none are waiting. The check reflects the input helper's receipt. Noise alone can move the waveform without producing words.
 
-The small **× beside the words** hides the preview and remembers that choice. Recording and delivery continue. Restore it under **Settings → Transcript preview** by choosing **Rolling**, **Pending only** or **Full transcript**. In review, the eye reveals this draft temporarily. The separate cross on the toolbar cancels or discards the session.
+**Transcript preview** controls the separate side card. Choose **Pending only**, **Full transcript** or **Off** (default). The small × beside the words hides just this card. To hide all speech, turn off both settings. In review, the eye reveals the draft temporarily. The separate cross on the toolbar cancels or discards the session.
 
 ## Desktop and lifecycle
 

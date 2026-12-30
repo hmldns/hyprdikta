@@ -32,10 +32,10 @@ pub enum Dock {
 #[derive(Default, Debug, Clone, Copy, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Preview {
-    #[default]
     Pending,
-    Rolling,
     Full,
+    #[default]
+    #[serde(alias = "rolling")]
     Off,
 }
 #[derive(Debug, Clone, Copy, Serialize, Deserialize)]
@@ -46,6 +46,7 @@ pub struct Settings {
     pub immediate: bool,
     pub keep_open: bool,
     pub preview: Preview,
+    pub speech_indicator: bool,
     pub dock: Dock,
     pub swipe: bool,
     pub fade_idle: bool,
@@ -59,7 +60,8 @@ impl Default for Settings {
             live: true,
             immediate: true,
             keep_open: false,
-            preview: Preview::Pending,
+            preview: Preview::Off,
+            speech_indicator: true,
             dock: Dock::BottomLeft,
             swipe: true,
             fade_idle: true,
@@ -215,6 +217,9 @@ mod tests {
         let settings: Settings =
             serde_json::from_str(r#"{"preview":"off","language":"uk"}"#).unwrap();
         assert!(settings.fade_idle);
+        assert!(settings.speech_indicator);
+        let legacy: Settings = serde_json::from_str(r#"{"preview":"rolling"}"#).unwrap();
+        assert!(legacy.speech_indicator && matches!(legacy.preview, Preview::Off));
         assert_eq!((settings.transparency, settings.fade_delay), (70, 2));
         assert_eq!(settings.language.code(), "uk");
         assert!(matches!(settings.preview, Preview::Off));
