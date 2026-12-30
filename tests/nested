@@ -72,7 +72,8 @@ tail -25 "$work/app.log"
 ipc status
 scripts/hotkey attach
 hyprctl -j binds | jq -e 'any(.[]; .description=="Dictate with HyprDikta")'
-alacritty --config-file /dev/null -e bash -c 'stty raw -echo; exec cat >> "$HOME/typed"' >"$work/term.log" 2>&1 &
+touch "$work/retitle"
+alacritty --config-file /dev/null -e bash -c 'stty raw -echo; (while [[ -e "$HOME/retitle" ]]; do printf "\\033]2;Test%s\\007" "$RANDOM"; sleep .025; done) & exec cat >> "$HOME/typed"' >"$work/term.log" 2>&1 &
 term=$!
 sleep .6
 [[ $(hyprctl -j configerrors) == "[]" || -z $(hyprctl configerrors) ]]
@@ -101,7 +102,7 @@ wait_for '.phase=="idle"'
 echo "Simulated edge swipe started the recording."
 # Send only to the raw nested reader. Interrupt after delivery starts, wait
 # beyond key repeat delay, then confirm fresh Unicode input still works.
-python - "$work/typed" <<'CHECK'
+HYPRDIKTA_DESTINATION=$(hyprctl -j activewindow | jq -r '.address|ltrimstr("0x")') python - "$work/typed" <<'CHECK'
 from pathlib import Path
 import os, subprocess, sys, time
 output = Path(sys.argv[1])
@@ -122,10 +123,11 @@ prefix = output.read_bytes()
 assert 0 < len(prefix) < 4096 and prefix == b"d" * len(prefix)
 time.sleep(1)
 assert output.read_bytes() == prefix, "typing continued after interruption"
-sample = " café Київ привет 🙂".encode()
+sample = (" café Київ привет 🙂" * 10).encode()
 assert subprocess.run([helper, "-"], input=sample, stdout=subprocess.PIPE, check=True, timeout=3).stdout == b"1"
 time.sleep(.2)
 assert output.read_bytes() == prefix + sample
+(output.parent / "retitle").unlink()
 output.write_bytes(b"")
 CHECK
 echo "Interrupted virtual typing stopped repeating and the next write succeeded."

@@ -53,23 +53,10 @@ fn terminal(pid: u64) -> bool {
         })
 }
 fn blocked(info: &Value) -> bool {
-    let class = info["class"].as_str().unwrap_or("").to_lowercase();
-    [
-        "pinentry",
-        "keepass",
-        "1password",
-        "bitwarden",
-        "polkit",
-        "hyprlock",
-        "quickshell",
-        "org.quickshell",
-        "hyprdikta",
-    ]
-    .iter()
-    .any(|name| class.contains(name))
-        || info["title"].as_str().is_some_and(|title| {
-            title.starts_with("HyprDikta") || title.to_lowercase().contains("password")
-        })
+    crate::focus::blocked(
+        info["class"].as_str().unwrap_or(""),
+        info["title"].as_str().unwrap_or(""),
+    )
 }
 impl Target {
     fn parse(info: &Value) -> Option<Self> {
@@ -210,6 +197,7 @@ impl FocusGuard {
         let helper = std::env::current_exe().map(|path| path.with_file_name("hyprdikta-type"));
         let child = helper.and_then(|path| {
             Command::new(path)
+                .env("HYPRDIKTA_DESTINATION", &self.1)
                 .arg(if text.is_some() { "-" } else { "--enter" })
                 .stdin(Stdio::piped())
                 .stdout(Stdio::piped())
@@ -303,7 +291,7 @@ mod tests {
     fn focus_guard_rejects_focus_round_trip_and_socket_loss() {
         let (listener, mut events) = std::os::unix::net::UnixStream::pair().unwrap();
         listener.set_nonblocking(true).unwrap();
-        let mut guard = FocusGuard(listener);
+        let mut guard = FocusGuard(listener, "123".into());
         assert!(guard.unchanged());
         events
             .write_all(
@@ -311,6 +299,18 @@ mod tests {
             )
             .unwrap();
         assert!(guard.unchanged());
+        events.write_all(b"windowtitle>>123\nwindowtitlev2>>123,new\nactivewindow>>Alacritty,new\nactivewindowv2>>123\n").unwrap();
+        assert!(guard.unchanged());
+        for event in [
+            "activewindow>>Alacritty,Password\nactivewindowv2>>123\n",
+            "activewindow>>Alacritty,missing address\n",
+            "activewindowv2>>\nactivewindowv2>>123\n",
+            "closewindow>>123\nactivewindowv2>>123\n",
+            "workspace>>2\nactivewindowv2>>123\n",
+        ] {
+            events.write_all(event.as_bytes()).unwrap();
+            assert!(!guard.unchanged());
+        }
         events
             .write_all(b"activewindowv2>>456\nactivewindowv2>>123\n")
             .unwrap();

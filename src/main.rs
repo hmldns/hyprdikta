@@ -95,7 +95,7 @@ impl State {
         // query or the write cannot be mistaken for confirmed delivery.
         let writing = manual || self.session.ready_to_send();
         let guard = if writing && !self.session.pending.is_empty() {
-            target::FocusGuard::watch()
+            target::FocusGuard::watch(&target.address)
         } else {
             None
         };
@@ -275,7 +275,7 @@ impl Controller {
                     return;
                 };
                 let was_here = state.location == Location::Here;
-                let guard = target::FocusGuard::watch();
+                let guard = target::FocusGuard::watch(&t.address);
                 state.location.update(s.id, t.location());
                 if !was_here || state.location != Location::Here {
                     diagnostic!(

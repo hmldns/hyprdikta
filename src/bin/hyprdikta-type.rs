@@ -78,7 +78,8 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
     }
     // The parent covers session binding and startup. Check locally between
     // pairs as well, even if the parent is descheduled during a long write.
-    let mut guard = focus::FocusGuard::watch().ok_or("focus unavailable")?;
+    let mut guard = focus::FocusGuard::watch(&std::env::var("HYPRDIKTA_DESTINATION")?)
+        .ok_or("focus unavailable")?;
     let connection = Connection::connect_to_env()?;
     let (globals, queue) = registry_queue_init::<Client>(&connection)?;
     let handle = queue.handle();
