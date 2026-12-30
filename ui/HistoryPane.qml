@@ -12,8 +12,8 @@ Item {
     required property bool idle
     signal request(var payload)
     signal close()
-    readonly property int rowHeight: 44 + Math.ceil(theme.body*1.4) + theme.gap
-    implicitHeight: header.implicitHeight + theme.gap + rowHeight*Math.min(6,Math.max(2,rows.count))
+    readonly property int rowHeight: 44 + Math.ceil(theme.gap/2)
+    implicitHeight: header.implicitHeight + theme.gap + rowHeight*Math.min(9,Math.max(4,rows.count))
     ListModel { id: rows }
     property var selected: null
     property var pending: null
@@ -219,7 +219,7 @@ Item {
             readonly property bool expanded: root.selected?.id===keyId
             readonly property bool confirming: root.confirmDelete===keyId
             width: entries.width-root.theme.gap
-            height: Math.max(root.rowHeight,44+words.implicitHeight+root.theme.gap)
+            height: Math.max(root.rowHeight, words.y+words.implicitHeight+root.theme.gap)
             function toggle() {
                 if (root.pending) return
                 root.confirmDelete=0
@@ -235,15 +235,19 @@ Item {
             Item {
                 id: summary
                 anchors { left:parent.left; right:actions.left; rightMargin:root.theme.gap }
-                height: 44
+                height: Math.max(20,stampLabel.implicitHeight)+Math.ceil(root.theme.gap/2)
                 Glyph {
                     id: statusIcon
+                    x: -4
+                    scale: Math.min(1,(root.theme.body+2)/24)
+                    preferredRendererType: Shape.CurveRenderer
                     anchors.verticalCenter: parent.verticalCenter
                     symbol: row.verdict
                     ink: root.ink(symbol)
                 }
                 Caption {
-                    anchors { left:statusIcon.right; leftMargin:root.theme.gap; right:parent.right; verticalCenter:parent.verticalCenter }
+                    id: stampLabel
+                    anchors { left:statusIcon.right; leftMargin:2; right:parent.right; verticalCenter:parent.verticalCenter }
                     text: row.confirming ? "Delete this entry?" : root.stamp(row.time)+" · "+root.names[row.verdict]
                     color: row.confirming ? root.theme.error : statusIcon.ink
                     elide: Text.ElideRight
@@ -287,10 +291,10 @@ Item {
             }
             Caption {
                 id: words
-                anchors { left:parent.left; right:parent.right; top:summary.bottom }
+                anchors { left:parent.left; right:row.expanded ? parent.right : actions.left; rightMargin:row.expanded ? 0 : root.theme.gap; top:summary.bottom; topMargin:row.expanded ? Math.max(0,44-summary.height) : 0 }
                 text: row.expanded ? root.selected?.text ?? "" : row.snippet
                 font.pixelSize: root.theme.body
-                maximumLineCount: row.expanded ? 2147483647 : 2
+                maximumLineCount: row.expanded ? 2147483647 : 1
                 elide: row.expanded ? Text.ElideNone : Text.ElideRight
                 Accessible.role: Accessible.Button
                 Accessible.name: row.expanded ? "Collapse dictation" : "Expand dictation"
