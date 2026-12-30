@@ -20,12 +20,12 @@ ShellRoot {
         && (candidate?.address ? candidate.address === "0x"+target.address : !seenFocusEvent)
     readonly property string candidateName: candidate?.class || "Focus a window"
     property bool shown: false
-    property string sideView: ""
-    readonly property bool expanded: sideView !== ""
-    readonly property bool historyOpen: sideView === "history"
-    readonly property bool moreOpen: sideView === "more"
-    onIdleChanged: if (!idle && historyOpen) sideView=""
-    onReadyChanged: if (!ready && historyOpen) sideView=""
+    // History replaces the side card without changing the toolbar's label preference.
+    property bool expanded: false
+    property bool historyOpen: false
+    readonly property bool moreOpen: expanded && !historyOpen
+    onIdleChanged: if (!idle) historyOpen=false
+    onReadyChanged: if (!ready) historyOpen=false
     property bool revealed: false
     property bool copied: false
     property string problem: ""
@@ -77,7 +77,7 @@ ShellRoot {
     // Idle means no interaction with the controls. Speech events and timer
     // ticks must not restart the fade. Keep pending decisions fully legible.
     property bool faded: false
-    readonly property bool canFade: prefs.fadeIdle && shown && ready && !expanded
+    readonly property bool canFade: prefs.fadeIdle && shown && ready && !expanded && !historyOpen
         && !settingsWindow.visible && !issue && (idle || recording)
     function wakeToolbar() {
         inactivity.stop()
@@ -136,7 +136,8 @@ ShellRoot {
         send("configure",next)
     }
     function clearView() {
-        sideView=""
+        expanded=false
+        historyOpen=false
         revealed=false
         copied=false
         problem=""
@@ -205,7 +206,7 @@ ShellRoot {
                     clearView()
                 } else send("cancel")
             } else if (!idle) {
-                if (phase==="error" && historyOpen) sideView="more"
+                if (phase==="error") historyOpen=false
                 shown=true
             }
         }
@@ -268,7 +269,7 @@ ShellRoot {
         function history(): void {
             settingsWindow.visible=false
             app.shown=true
-            app.sideView="history"
+            app.historyOpen=true
         }
         function settings(): void { settingsWindow.visible=true }
         function status(): string { return app.ready ? app.phase : "offline" }
@@ -304,7 +305,7 @@ ShellRoot {
         languages: app.languages
         notice: app.snapshot?.notice || ""
         onChange: (key,value)=>app.update(key,value)
-        onVisibleChanged: if (visible && app.historyOpen) app.sideView="more"
+        onVisibleChanged: if (visible) app.historyOpen=false
     }
 
     TargetMarker {
@@ -448,14 +449,17 @@ ShellRoot {
         readonly property real offset: (anchors.top ? -1 : 1)*(1-progress)*height
         readonly property int hit: Math.max(44, look.body * 3)
         readonly property int pad: Math.ceil(look.pad / 3)
-        readonly property bool details: app.expanded || panel.hasText || !!app.issue || !app.ready
+        readonly property bool details: app.expanded || app.historyOpen || panel.hasText || !!app.issue || !app.ready
             || (app.phase==="starting" && app.showWords) || app.copied || (settingsWindow.visible && panel.atRest)
         // A layer resize can trigger an animation of the entire window. Hold
         // its footprint between commits, leaving the empty area click-through.
         readonly property bool reservePreview: details || panel.capturing || app.busy
-        readonly property int rail: (app.expanded ? hit+look.body*11 : hit) + 2*pad + bar.borderLeft + bar.borderRight
+        readonly property int labelWidth: look.body*11
+        readonly property int rail: hit + (app.expanded ? labelWidth : 0) + 2*pad + bar.borderLeft + bar.borderRight
         readonly property int room: screen.width-2*look.margin
-        implicitWidth: outgoing?.width ?? Math.min(room, app.expanded ? look.wide : rail + (reservePreview ? look.gap+look.body*16 : 0))
+        // Keep the same space for History in either layout.
+        implicitWidth: outgoing?.width ?? Math.min(room, app.expanded ? look.wide
+            : app.historyOpen ? look.wide-labelWidth : rail + (reservePreview ? look.gap+look.body*16 : 0))
         implicitHeight: outgoing?.height ?? Math.min(screen.height-48, Math.max(bar.implicitHeight, details ? card.implicitHeight : 0))
         anchors {
             left: app.prefs.dock.endsWith("left")
@@ -655,13 +659,16 @@ ShellRoot {
                         label: "History"
                         enabled: app.ready && !settingsWindow.visible
                         primary: app.historyOpen
-                        onClicked: app.sideView=app.historyOpen ? "" : "history"
+                        onClicked: app.historyOpen=!app.historyOpen
                     }
                     Key {
                         id: moreKey
                         symbol: "more"
                         label: app.moreOpen ? "Less" : "More"
-                        onClicked: app.sideView=app.moreOpen ? "" : "more"
+                        onClicked: {
+                            app.expanded=!app.moreOpen
+                            app.historyOpen=false
+                        }
                     }
                     Key {
                         symbol: "close"
@@ -698,7 +705,7 @@ ShellRoot {
                 destination: app.candidate?.address || ""
                 appName: app.candidateName
                 onRequest: payload=>app.send("history",null,payload)
-                onBack: app.sideView=""
+                onBack: app.historyOpen=false
             }
             Flickable {
                 id: page

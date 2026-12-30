@@ -80,7 +80,7 @@ If you stop during silence, the widget stays open with **No speech detected**. T
 
 ## History
 
-Tap **History** just above the **More** chevron on the compact toolbar, or run `hyprdikta history` to open it directly without starting the microphone. You can browse and copy earlier entries during dictation. Finish the current run before using **Insert again**. Each run with words appears once, newest first. A timestamp, icon and short preview identify the original outcome. Tap a row to read the full text. Tap **History** again to collapse the panel.
+Tap **History** just above the **More** chevron on the compact toolbar, or run `hyprdikta history` to open it directly without starting the microphone. You can browse and copy earlier entries during dictation. Finish the current run before using **Insert again**. Each run with words appears once, newest first. A timestamp, icon and short preview identify the original outcome. Tap a row to read the full text. History keeps the toolbar at its current width. Tap **History** again to return to the previous view.
 
 | Status | What happened |
 | --- | --- |

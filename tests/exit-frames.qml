@@ -11,7 +11,7 @@
                 console.log("Checked idle fade")
             }
             // History and More have their own geometry and can stay open after Stop.
-            if (app.expanded) {
+            if (app.expanded || app.historyOpen) {
                 railWidth=0
             } else if (app.recording && app.prefs.preview==="off" && panel.progress===1) {
                 railWidth=bar.width
