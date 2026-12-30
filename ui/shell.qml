@@ -78,6 +78,13 @@ ShellRoot {
         interval: Math.max(1, Math.min(30,app.prefs.fadeDelay))*1000
         onTriggered: if (app.canFade) app.faded=true
     }
+    function panelTapped() {
+        wakeToolbar()
+        if (target && !idle) {
+            afterTap.sessionId=session.id
+            afterTap.restart()
+        }
+    }
     component Activity: Item {
         anchors.fill: parent
         HoverHandler {
@@ -86,7 +93,7 @@ ShellRoot {
         }
         TapHandler {
             gesturePolicy: TapHandler.DragThreshold
-            onPressedChanged: app.wakeToolbar()
+            onPressedChanged: if (pressed) app.wakeToolbar(); else app.panelTapped()
         }
     }
 
@@ -192,6 +199,18 @@ ShellRoot {
         }
     }
     Timer { id: check; interval: 50; onTriggered: app.send("check") }
+    // A layer tap may briefly clear the active toplevel. Recheck after
+    // release even when no further focus or recognition event arrives.
+    Timer {
+        id: afterTap
+        property double sessionId: 0
+        interval: 160
+        onTriggered: {
+            if (app.session.id!==sessionId || !app.shown || app.idle || !app.target) return
+            Hyprland.refreshToplevels()
+            app.send("check")
+        }
+    }
     GlobalShortcut {
         appid: "hyprdikta"
         name: "activate"
@@ -284,6 +303,7 @@ ShellRoot {
     }
     component Key: ActionButton {
         id: key
+        onClicked: app.panelTapped()
         required property string label
         required property string symbol
         property color tint: primary ? look.accent : look.fg
@@ -709,7 +729,7 @@ ShellRoot {
                                 ink: look.fg
                                 scale: 0.7
                             }
-                            onClicked: app.update("preview","off")
+                            onClicked: { app.panelTapped(); app.update("preview","off") }
                         }
                     }
                     Label {

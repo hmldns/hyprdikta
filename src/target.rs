@@ -128,11 +128,24 @@ impl Target {
         let Some(Value::Array(clients)) = query("clients") else {
             return Location::Unavailable;
         };
-        if clients.iter().any(|c| self.same(c)) {
-            Location::Away
-        } else {
-            Location::Closed
+        if !clients.iter().any(|c| self.same(c)) {
+            return Location::Closed;
         }
+        // An empty focus event may be transient while touching a layer.
+        // Only a fresh, complete identity match can authorize delivery.
+        if current["address"].is_null() {
+            let Some(active) = query("activewindow") else {
+                return Location::Unavailable;
+            };
+            if self.same(&active) {
+                return if blocked(&active) {
+                    Location::Blocked
+                } else {
+                    Location::Here
+                };
+            }
+        }
+        Location::Away
     }
     pub fn navigate(&self) {
         if self.location() != Location::Away {

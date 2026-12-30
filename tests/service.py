@@ -24,7 +24,14 @@ with tempfile.TemporaryDirectory(prefix="hd-test.", dir="/tmp") as work:
 
     executable(
         "hyprctl",
-        """if [ "$2" = clients ]; then echo '[]'; else cat "$HOME/window"; fi """,
+        """if [ "$2" = clients ]; then
+            if [ -f "$HOME/keep" ]; then echo '['; cat "$HOME/window"; echo ']'; else echo '[]'; fi
+        elif [ -f "$HOME/transient" ]; then
+            mv "$HOME/transient" "$HOME/checked"
+            echo '{}'
+        elif [ -f "$HOME/away" ]; then
+            echo '{"address":"0x2"}'
+        else cat "$HOME/window"; fi """,
     )
     executable("wtype", """cat >>"$HOME/typed" """)
     (tmp / "window").write_text(
@@ -150,6 +157,21 @@ with tempfile.TemporaryDirectory(prefix="hd-test.", dir="/tmp") as work:
         print("first commit ms", round((time.monotonic() - t) * 1000), flush=True)
         assert session["phase"] == "recording" and not session["armed"]
         assert len(set(levels)) > 1 and max(levels) > 0
+        # A momentary empty report during a tap must not leave a stale away state.
+        (tmp / "keep").touch()
+        (tmp / "transient").touch()
+        send("check")
+        until(lambda: state["request"] == generation)
+        assert (tmp / "checked").exists() and state["location"] == "here"
+        (tmp / "away").touch()
+        send("check")
+        until(lambda: state["request"] == generation)
+        assert state["location"] == "away" and not (tmp / "typed").exists()
+        (tmp / "away").unlink()
+        (tmp / "keep").unlink()
+        send("check")
+        until(lambda: state["request"] == generation)
+        assert state["location"] == "here"
         send("stop-enter")
         until(lambda: state["request"] == generation)
         assert session["phase"] == "recording" and not (tmp / "typed").exists()

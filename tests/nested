@@ -53,6 +53,7 @@ scripts/prepare-ui "$panel"
 # Check the layout requested on each frame, even if Wayland resizes later.
 sed -i 's/O.Style.reduceMotion/false/;s/readonly property bool reducedMotion: true/readonly property bool reducedMotion: false/' "$panel/Look.qml"
 sed -i '/id: panel$/r tests/exit-frames.qml' "$panel/shell.qml"
+sed -i '/^            Hyprland.refreshToplevels()/a\            console.log("Rechecked tap",app.session.id)' "$panel/shell.qml"
 # The nested compositor has a virtual pointer but no touch device. Route its
 # synthetic press through the same MultiPointTouchArea in this test copy only.
 sed -i 's/mouseEnabled: false/mouseEnabled: true/' "$panel/shell.qml"
@@ -236,6 +237,7 @@ ipc activate
 under_wave='.rolling and .timer and .waveform and (.sideTranscript|not) and .lineSize<.bodySize and .lineWidth==.waveWidth and .lineX==0 and .lineY>=.waveHeight and .lineY<=.waveHeight+6'
 wait_for "$under_wave and .indicator==\"provisional\" and .partial>0 and (.cardOpen|not)"
 tickerSize=$(ipc metrics | jq -r .lineSize)
+checks=$(grep -c 'Rechecked tap' "$work/app.log" || :)
 toggle_more() {
     local x y dx dy
     read -r x y < <(hyprctl -j layers | jq -r '..|objects|select(.namespace=="hyprdikta-widget")|[.x,.y]|@tsv')
@@ -252,6 +254,7 @@ wait_for "$under_wave and .location==\"here\" and (.expanded|not) and .sent==27 
 [[ $(wc -c < "$work/typed") == "$((before+27))" && ! -s $work/other ]]
 ipc cancel
 wait_for '.phase=="idle" and (.rolling|not)'
+[[ $(grep -c 'Rechecked tap' "$work/app.log") -gt $checks ]]
 echo "Rolling preview stayed under the waveform through More, Less and delivery."
 scripts/hotkey remove
 hyprctl -j binds | jq -e 'all(.[]; .description!="Dictate with HyprDikta")'
