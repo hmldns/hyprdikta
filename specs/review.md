@@ -23,6 +23,20 @@
 
 One offline fixture run measured **126 ms** to a cold service snapshot, **33 ms** from warm Start to the first capture block, **873 ms** to first preview, **2.74 s** to first commit from the beginning of the sample and **46 ms** from Stop to final. Engine RSS after the test was about **83 MiB**. These are single-run observations on this device. They include fixture pacing and exclude the real microphone, desktop activation and display latency.
 
+### Whole-app baseline
+
+Measured the release build at `e58ffce` on a Lenovo Legion Tab Y700 5th Gen with eight logical CPUs. Two [automated runs](../README.md#measure-the-whole-app) each launched a fresh engine and widget and replayed the same 11-second fixture three times. All six trials delivered text to the private terminal without Enter. The installed pair stayed running separately. No microphone or screen recording was used.
+
+| Workload | Average CPU, one core = 100% | Average share of all CPU time | Resident memory, median PSS per trial |
+|---|---:|---:|---:|
+| Fresh start, idle | 0.0% | 0.0% | 106–107 MiB |
+| Live speech and insertion | 49.5% | 6.19% | 144–153 MiB |
+| Listening to silence | 10.2% | 1.28% | 152–154 MiB |
+| Idle after replay | 0.0% | 0.0% | 140 MiB |
+| Installed app, idle in two separate eight-second samples | 0.62% | 0.08% | 183 MiB |
+
+Speech averaged 46.0% of one core for the engine and its helpers and 3.5% for the widget. The highest combined PSS sample during speech was 158 MiB. The installed app had a different session history and shared some libraries with the test processes. These short samples cannot establish a long-term memory trend. Repeat the passive measurement during real dictation to include the normal microphone client.
+
 ### Interrupted typing
 
 In a nested raw terminal, killing the old helper after key-down and before release produced repeated input. The new helper uses a non-repeating XKB map and queues each press and release before a single round trip. The nested test interrupts a long write, waits beyond the repeat delay, then verifies fresh Unicode input. The original incident predates detailed logging, so its precise trigger remains unknown.

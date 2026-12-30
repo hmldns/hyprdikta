@@ -72,6 +72,24 @@ HYPRDIKTA_THEME=plain ./tests/nested
 
 The setup step uses curl to fetch the public sample. The nested tests require jq and Alacritty. Leave their temporary desktop untouched while they run. They use fixture audio and disposable terminal readers. See [review notes](specs/review.md) for coverage and hardware checks.
 
+## Measure the whole app
+
+Run `./scripts/benchmark --seconds 30` during a normal test to observe the two installed user services. It reads Linux counters only. It never starts recording, touches focus or reads the transcript. Start and stop dictation yourself to choose the workload.
+
+After the development setup above, use the following command to repeat the [whole-app baseline](specs/review.md#whole-app-baseline).
+
+```sh
+./tests/nested --benchmark | tee /tmp/hyprdikta-benchmark.jsonl
+```
+
+This starts a fresh release engine and widget on an isolated desktop. It measures idle, three real-time speech playbacks with Live insertion into a disposable Alacritty reader, silent capture and idle again. A fixture process supplies audio in place of the microphone. The test checks that the opening phrase arrives once without Return. Leave the test desktop alone until it exits. Requires a systemd user manager, cgroup v2 and readable `/proc/*/smaps_rollup`.
+
+Each line contains one phase with `engine`, `widget` and combined `app` counters, including child processes. The compositor, terminal, benchmark runner and system audio server are outside those totals.
+
+- `core_pct` counts one logical CPU as 100%. `capacity_pct` divides by the number of online CPUs, without weighting for clock speed or core type. `host_busy_pct` includes all workloads on the machine.
+- `pss_mib` is median resident memory with shared pages divided among processes. `peak_pss_mib` is the highest sampled total at roughly four samples per second. Short spikes can be missed.
+- `charged_mib` is median cgroup memory including charged cache. It is a separate accounting method. Never add it to PSS.
+
 ## Try the experiments
 
 Run `./spikes/loop/run` for the [combined dictation test](spikes/loop/README.md). Try live insertion in the scratchpad or select **Review first** to insert manually. The desktop overlay starts idle.
