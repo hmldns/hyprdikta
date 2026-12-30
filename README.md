@@ -31,6 +31,8 @@ Run `make list-languages` to find your language code. For German, run `make inst
 
 hyprdikta locks onto the original window. Keep the same tab and cursor position. If you switch away, queued words can appear as soon as you return.
 
+**More → [History](docs/guide.md#history)** keeps each dictation as local text for three days, including cancelled runs. Preview, copy or insert it again without sending Enter. Settings lets you change retention or turn saving off. Audio is never saved.
+
 With `~/.local/bin` on your PATH, run `hyprdikta settings` to choose a language or review text before insertion. Use `make enable` to start at login.
 
 <details>

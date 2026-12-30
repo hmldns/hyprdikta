@@ -21,6 +21,10 @@ ShellRoot {
     readonly property string candidateName: candidate?.class || "Focus a window"
     property bool shown: false
     property bool expanded: false
+    property bool historyOpen: false
+    onExpandedChanged: if (!expanded) historyOpen=false
+    onIdleChanged: if (!idle) historyOpen=false
+    onReadyChanged: if (!ready) historyOpen=false
     property bool revealed: false
     property bool copied: false
     property string problem: ""
@@ -39,7 +43,7 @@ ShellRoot {
     readonly property bool closed: location === "closed" || location === "blocked"
     readonly property bool away: location !== "here"
     readonly property bool held: !session.armed || away || (recording && session.insertion === "on-stop")
-    readonly property string issue: problem || session.error || snapshot?.notice || ""
+    readonly property string issue: problem || session.error || snapshot?.notice || (snapshot?.historyFailed ? "History storage failed. Keep a copy before closing." : "")
     readonly property bool showWords: prefs.preview !== "off" || revealed
     readonly property bool full: expanded || prefs.preview === "full"
     readonly property bool canReturn: !idle && !!target && location==="away"
@@ -113,11 +117,12 @@ ShellRoot {
         }
     }
 
-    function send(action, settings) {
+    function send(action, settings, history) {
         if (!ready) return
         const msg = {version:1, id:session.id, request:++serial, action:action}
         if (action==="start") msg.meter=true
         if (settings) msg.settings=settings
+        if (history) msg.history=history
         socket.write(JSON.stringify(msg)+"\n")
         socket.flush()
     }
@@ -177,16 +182,20 @@ ShellRoot {
         if (snapshot && next.sequence<=snapshot.sequence) return
         const prev=phase
         // Keep the service state current while the last visible layout slides out.
-        if (next.session.phase==="finishing" || next.session.phase==="submitting" || next.session.phase==="sent")
+        if (next.session.phase==="finishing" || next.session.phase==="submitting" || (next.session.phase==="sent" && prev!=="sent"))
             panel.freeze()
         else if (shown && next.session.phase!=="idle")
             panel.outgoing=null
+        if (next.history) {
+            historyPane.receive(next.history)
+            delete next.history
+        }
         if (next.languages) languages=next.languages
         snapshot=next
         if (next.request>=serial) prefs=next.settings
         if (prev!==phase) {
             if (phase==="sent") {
-                shown=prefs.keepOpen
+                shown=prefs.keepOpen || !!next.historyFailed
                 if (shown) {
                     panel.outgoing=null
                     clearView()
@@ -283,6 +292,7 @@ ShellRoot {
         languages: app.languages
         notice: app.snapshot?.notice || ""
         onChange: (key,value)=>app.update(key,value)
+        onVisibleChanged: if (visible) app.historyOpen=false
     }
 
     TargetMarker {
@@ -659,10 +669,24 @@ ShellRoot {
             x: panel.anchors.left ? bar.width+look.gap*reveal : look.gap*(1-reveal)
             y: (panel.anchors.top ? 0 : panel.height-height)+panel.offset
             width: Math.max(0, panel.width-bar.width-look.gap)
-            implicitHeight: content.implicitHeight + 2*panel.pad + borderTop + borderBottom
+            implicitHeight: app.historyOpen ? Math.min(panel.screen.height-56,look.formHeight,historyPane.implicitHeight+2*panel.pad+borderTop+borderBottom)
+                : content.implicitHeight + 2*panel.pad + borderTop + borderBottom
             height: Math.min(panel.height, implicitHeight)
+            HistoryPane {
+                id: historyPane
+                anchors.fill: parent
+                anchors.margins: panel.pad+Math.max(card.borderLeft,card.borderTop)
+                visible: app.historyOpen && app.shown
+                theme: look
+                days: app.prefs.historyDays ?? 3
+                destination: app.candidate?.address || ""
+                appName: app.candidateName
+                onRequest: payload=>app.send("history",null,payload)
+                onBack: app.historyOpen=false
+            }
             Flickable {
                 id: page
+                visible: !app.historyOpen
                 anchors.fill: parent
                 anchors.leftMargin: panel.pad+card.borderLeft
                 anchors.rightMargin: panel.pad+card.borderRight
@@ -697,6 +721,25 @@ ShellRoot {
                         width: parent.width
                         color: look.error
                         text: app.expanded ? app.issue : app.issue.split(".")[0]+"."
+                    }
+                    ActionButton {
+                        visible: app.expanded && app.phase==="sent" && !!app.snapshot?.historyFailed && !!app.session.sent
+                        theme: look
+                        width: parent.width
+                        text: "Copy last dictation"
+                        onClicked: {
+                            Quickshell.clipboardText=app.session.sent
+                            app.copied=true
+                        }
+                    }
+                    ActionButton {
+                        id: historyKey
+                        visible: app.expanded && app.idle && !settingsWindow.visible
+                        enabled: app.ready
+                        theme: look
+                        width: parent.width
+                        text: "History"
+                        onClicked: app.historyOpen=true
                     }
                     ActionButton {
                         id: resetKey

@@ -18,6 +18,14 @@ Shape {
         reveal: "M2 12 Q12 -3 22 12 Q12 27 2 12 Z M9 12 a3 3 0 1 1 6 0 a3 3 0 1 1 -6 0",
         target: "M4 8 V4 H8 M16 4 H20 V8 M20 16 V20 H16 M8 20 H4 V16 M9 12 a3 3 0 1 1 6 0 a3 3 0 1 1 -6 0",
         settings: "M3 7 H7 M12 7 H21 M3 17 H12 M17 17 H21 M7 7 a2.5 2.5 0 1 1 5 0 a2.5 2.5 0 1 1 -5 0 M12 17 a2.5 2.5 0 1 1 5 0 a2.5 2.5 0 1 1 -5 0",
+        inserted: "M4 12 L10 18 L21 6",
+        submitted: "M20 5 V15 H4 M10 9 L4 15 L10 21",
+        pending: "M12 3 a9 9 0 1 1 -0.01 0 M12 7 V12 L16 14",
+        partial: "M12 3 a9 9 0 1 1 -0.01 0 Z M12 3 V21 M8 6 V18 M5 9 V15",
+        failed: "M12 3 L22 21 H2 Z M12 10 V14 M12 17 V17.3",
+        interrupted: "M12 3 a9 9 0 1 1 -0.01 0 M9 9 V15 M15 9 V15",
+        cancelled: "M6 6 L18 18 M18 6 L6 18",
+        again: "M4 5 H16 a5 5 0 0 1 0 10 H4 M9 10 L4 15 L9 20",
         more: "M9 5 L16 12 L9 19",
         close: "M6 6 L18 18 M18 6 L6 18"
     })

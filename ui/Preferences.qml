@@ -147,6 +147,21 @@ FloatingWindow {
                 }
                 CheckRow {
                     width: parent.width
+                    label: "Save text history, including cancelled runs"
+                    checked: window.settings.saveHistory ?? true
+                    onClicked: window.change("saveHistory", !window.settings.saveHistory)
+                }
+                Choice {
+                    theme: window.theme
+                    width: parent.width
+                    label: "Keep saved text for"
+                    options: [{value:"1",label:"1 day"}, {value:"3",label:"3 days"},
+                        {value:"7",label:"7 days"}, {value:"30",label:"30 days"}]
+                    value: String(window.settings.historyDays ?? 3)
+                    onChanged: value => window.change("historyDays",Number(value))
+                }
+                CheckRow {
+                    width: parent.width
                     label: "Swipe up from bottom left"
                     checked: window.settings.swipe
                     onClicked: window.change("swipe", !window.settings.swipe)

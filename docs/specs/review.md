@@ -50,6 +50,6 @@ In a stress test with two raw Alacritty readers, switching focus during a long h
 - [ ] Finish the [visual matrix](design.md#4-acceptance-checks), including narrow widths, all corners, theme transitions, reduced motion, Settings keyboard navigation and marker pass-through.
 - [ ] Repeat the existing-text test and watch for stray characters. Intermittently the nested raw reader had one extra leading byte before the expected phrase. The cause is unresolved. Subsequent runs passed byte-for-byte, including the Qt fallback. The test now checks for input before activation and before the first commit.
 - [ ] Assess real desktop delivery under rapid focus changes. Window identity is checked just before virtual typing. Verification and keystrokes cannot be atomic. **Sent** is a helper receipt. A window lock cannot identify a pane, selection, caret, password field or receiving program inside a terminal. Known sensitive classes and titles are blocked heuristically.
-- [ ] Verify opt-in login startup after an actual login. Reconnecting a lost widget starts empty. A restart discards the draft. There is no transcript recovery or automatic resend.
+- [ ] Verify opt-in login startup after an actual login. Reconnecting a lost widget starts empty. Verify the last saved text is recoverable under More → History and never automatically resent.
 
 See [installation and commands](../guide.md) and [test instructions](../development.md).

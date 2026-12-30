@@ -63,6 +63,11 @@ sed -i '/^            Hyprland.refreshToplevels()/a\            console.log("Rec
 # The nested compositor has a virtual pointer but no touch device. Route its
 # synthetic press through the same MultiPointTouchArea in this test copy only.
 sed -i 's/mouseEnabled: false/mouseEnabled: true/' "$panel/shell.qml"
+# Test coordinates stay in the disposable shell. No transcript enters IPC metrics.
+sed -i '/^                moreX:/i\                historyX:historyKey.mapToItem(null,32,22).x, historyY:historyKey.mapToItem(null,32,22).y, copyX:historyPane.copyPoint().x, copyY:historyPane.copyPoint().y, historyCopied:historyPane.message.startsWith("Copied to clipboard") && Quickshell.clipboardText===historyPane.selected?.text, historyList:historyPane.rows.length>0, historyDetail:!!historyPane.selected, historyReady:historyPane.canInsert, historyInserted:historyPane.message.startsWith("Inserted once"), firstX:historyPane.first().x, firstY:historyPane.first().y, reuseX:historyPane.reuse().x, reuseY:historyPane.reuse().y,' "$panel/shell.qml"
+sed -i '/id: root$/a\    function copyPoint() {return copyButton.mapToItem(null,24,22)}\n    function first() {return entries.mapToItem(null,42,24)}\n    function reuse() {return insertButton.mapToItem(null,24,22)}' "$panel/HistoryPane.qml"
+sed -i '/text:"Copy"$/a\            id: copyButton' "$panel/HistoryPane.qml"
+sed -i '/text:"Insert again"$/a\            id: insertButton' "$panel/HistoryPane.qml"
 qs -p "$panel" >"$work/app.log" 2>&1 &
 ui=$!
 ipc(){ qs ipc -p "$panel" call dictation "$@"; }
@@ -305,6 +310,32 @@ if [[ -n ${HD_INSPECT:-} ]]; then sleep .2; grim "$work/expanded.png"; fi
 touch_at at "$((x+30))" "$((y+124))"
 wait_for ".expanded==false and .panelHeight==$barHeight and .panelWidth<80"
 hyprctl -j activewindow | jq -e --argjson pid "$term" '.pid==$pid'
+# Browse from More without moving focus, then insert once with a real virtual keyboard.
+tap_control more
+wait_for '.expanded'
+sleep .3
+before=$(wc -c < "$work/typed")
+tap_control history
+wait_for '.historyList and .historyReady'
+sleep .3
+tap_control first
+wait_for '.historyDetail and .historyReady'
+sleep .3
+tap_control copy
+wait_for '.historyCopied and .historyReady'
+sleep .2
+[[ $(wc -c < "$work/typed") == "$before" ]]
+tap_control reuse
+wait_for '.historyInserted and (.historyReady|not) and .phase=="idle"'
+after=$(wc -c < "$work/typed")
+[[ $after -gt $before ]]
+tap_control reuse
+sleep .3
+[[ $(wc -c < "$work/typed") == "$after" ]]
+hyprctl -j activewindow | jq -e --argjson pid "$term" '.pid==$pid'
+tap_control more
+wait_for '(.expanded|not) and (.historyList|not)'
+echo "History preview, copy, single reuse and unchanged terminal focus passed."
 ipc settings
 wait_for '.settings'
 sleep .4

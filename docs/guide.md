@@ -1,6 +1,6 @@
 # Using hyprdikta
 
-[Quick start](../README.md) · [Terminal insertion](#terminal-insertion) · [Toolbar](#read-the-toolbar) · [Startup and removal](#desktop-and-lifecycle) · [Diagnostics](#diagnose-a-glitch)
+[Quick start](../README.md) · [Terminal insertion](#terminal-insertion) · [Toolbar](#read-the-toolbar) · [History](#history) · [Startup and removal](#desktop-and-lifecycle) · [Diagnostics](#diagnose-a-glitch)
 
 ## Requirements
 
@@ -62,7 +62,7 @@ The lock identifies a window. You control its tab, pane, prompt, selection and c
 
 The bundled `hyprdikta-type` helper disables key repeat and sends each press and release together. A terminal title update can repeat the active-window notification. The engine and helper check each reported address against the locked window, including during Stop & Enter. If focus changes before the first possible key, automatic insertion keeps the text queued and tries again when the original window is verified.
 
-If typing may have started, check the prompt for partial text. Use **Reveal** and **Copy** to recover words, then **Discard** and start a fresh dictation. Already dispatched keystrokes can still reach another window. **Sent** means the input helper succeeded, without confirmation from the receiving app. Normal stops never send Enter. hyprdikta never backspaces or retries uncertain writes. **Copy** explicitly replaces the clipboard and may enter clipboard history. Restarting services discards any pending session.
+If typing may have started, check the prompt for partial text. Use **Reveal** and **Copy** to recover words, then **Discard** and start a fresh dictation. Already dispatched keystrokes can still reach another window. **Sent** means the input helper succeeded, without confirmation from the receiving app. Normal stops never send Enter. hyprdikta never backspaces or retries uncertain writes. **Copy** explicitly replaces the clipboard and may enter clipboard history. Restarting stops delivery. Saved words remain in [History](#history).
 
 **Stop & Enter** is a separate square-and-return button for **Live** and **On Stop** in terminals. Use it only when you intend to submit the entire current prompt, including existing text. It stops recording and inserts the last words. After 200 ms it sends one separate Enter keypress, so fast text input and Enter can be processed separately by terminal editors such as Codex. It stays disabled until speech produces text and the original window is focused. If focus changes during finalization or the wait, the widget reports **Enter skipped**. Returning to the original prompt will never trigger a delayed submission. The ordinary Stop button and shortcut still only finish dictation.
 
@@ -77,6 +77,28 @@ If you stop during silence, the widget stays open with **No speech detected**. T
 **Speech under waveform** is on by default. Neutral dots mean the microphone is listening. Amber words scroll beneath the waveform while speech is provisional or waiting for insertion. A green check means words have been sent and none are waiting. The check reflects the input helper's receipt. Noise alone can move the waveform without producing words.
 
 **Transcript preview** controls the separate side card. Choose **Pending only**, **Full transcript** or **Off** (default). The small × beside the words hides just this card. To hide all speech, turn off both settings. In review, the eye reveals the draft temporarily. The separate cross on the toolbar cancels or discards the session.
+
+## History
+
+Run `hyprdikta show` or use the app menu to open the toolbar without starting a recording. While idle, choose **More → History**. Each run with words appears once, newest first. A timestamp, icon and short preview identify the original outcome. Tap a row to read the full text.
+
+| Status | What happened |
+| --- | --- |
+| Inserted | The input helper reported success. |
+| Submitted | The helper sent the text and a separate Enter keypress. |
+| Pending | A draft was waiting for review or delivery. |
+| Partial | Some words were sent and others were still pending. |
+| Interrupted | The last checkpoint may contain provisional words. |
+| Failed | Check the original prompt for partially delivered words. |
+| Cancelled | Cancellation stopped delivery and kept the text. |
+
+**Copy** replaces the clipboard with the full text. Clipboard managers may retain their own copies. **Insert again** and the arrow beside a row type the entire entry into the currently focused window. Check the displayed destination and any words already there first. No Enter is sent. Opening History, copying and inserting leave the original entry and its timestamp unchanged. Reopen an entry to deliberately insert it again. There is no automatic retry after a focus change or interruption.
+
+**Privacy and recovery.** Saving is on by default. The app updates a single local record as recognition changes. A restart leaves the live session empty and preserves the last saved text for manual recovery. No audio, window titles or target addresses go into History. Text is stored unencrypted in a private SQLite file at `$XDG_STATE_HOME/hyprdikta/history.sqlite3`, normally `~/.local/state/hyprdikta/history.sqlite3`. Other software running as your user may read it.
+
+- In Settings, turn off **Save text history** before a private recording. This applies to new runs and leaves previous entries available until expiry.
+- **Keep saved text for** defaults to three days after the last change. Choose 1, 3, 7 or 30 days. Shortening this interval removes older entries immediately. Expiry is checked on connection, periodically while connected and before history access.
+- To remove one entry, open it and choose **Delete → Confirm delete**. Uninstalling leaves user data in place. After uninstall, remove the history database if you no longer need it.
 
 ## Desktop and lifecycle
 
