@@ -217,7 +217,10 @@ impl FocusGuard {
             .stdout(Stdio::null())
             .stderr(Stdio::null())
             .spawn()
-            .map_err(|_| FAILED)?;
+            .map_err(|e| {
+                diagnostic!("event=type_failed reason=spawn kind={:?}", e.kind());
+                FAILED
+            })?;
         let mut input = child.stdin.take().unwrap();
         let deadline = Instant::now() + Duration::from_secs(8);
         std::thread::scope(|scope| {
@@ -235,6 +238,7 @@ impl FocusGuard {
                         return if status.success() && matches!(writer.join(), Ok(Ok(()))) {
                             Ok(())
                         } else {
+                            diagnostic!("event=type_failed reason=exit_or_pipe status={status}");
                             Err(FAILED)
                         };
                     }
@@ -246,6 +250,12 @@ impl FocusGuard {
             };
             let _ = child.kill();
             let _ = child.wait();
+            let cause = if reason == CHANGED {
+                "focus"
+            } else {
+                "timeout_or_wait"
+            };
+            diagnostic!("event=type_interrupted reason={cause}");
             Err(reason)
         })
     }

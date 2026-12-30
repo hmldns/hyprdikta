@@ -1,3 +1,12 @@
+// systemd timestamps stderr. Diagnostics must never include IPC payloads,
+// window data, helper output, audio or transcript fragments.
+macro_rules! diagnostic {
+    ($($arg:tt)*) => {{
+        use std::io::Write as _;
+        let _ = writeln!(std::io::stderr().lock(), $($arg)*);
+    }};
+}
+
 mod audio;
 mod session;
 mod target;
@@ -23,7 +32,7 @@ const VERSION: u8 = 1;
 // Some terminal editors interpret an immediate Return as a pasted newline.
 // Start this interval only after the last text helper has exited successfully.
 const ENTER_GAP: Duration = Duration::from_millis(200);
-#[derive(Deserialize)]
+#[derive(Debug, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 enum Action {
     Start,
@@ -60,6 +69,15 @@ struct State {
     settings: Settings,
     notice: String,
 }
+impl Location {
+    fn update(&mut self, id: u64, next: Self) {
+        if next != *self {
+            diagnostic!("event=focus session={id} from={self:?} to={next:?}");
+            *self = next;
+        }
+    }
+}
+
 impl State {
     fn snapshot(&mut self, stream: &mut UnixStream) -> io::Result<()> {
         self.sequence += 1;
@@ -80,7 +98,7 @@ impl State {
         } else {
             None
         };
-        self.location = target.location();
+        self.location.update(self.session.id, target.location());
         let s = &mut self.session;
         if matches!(self.location, Location::Closed | Location::Blocked) {
             s.fail("Destination closed or blocked. Review the unsent text here.");
@@ -95,12 +113,26 @@ impl State {
         if !target::printable(&s.pending) {
             s.fail("Unsafe control characters. Review the text instead.");
         } else if let Some(guard) = guard {
-            match guard.type_once(&s.pending) {
+            let start = Instant::now();
+            diagnostic!(
+                "event=type_start session={} manual={manual} chars={} repeated={}",
+                s.id,
+                s.pending.chars().count(),
+                session::repeated(&s.pending)
+            );
+            let result = guard.type_once(&s.pending);
+            diagnostic!(
+                "event=type_end session={} ok={} elapsed_ms={}",
+                s.id,
+                result.is_ok(),
+                start.elapsed().as_millis()
+            );
+            match result {
                 Ok(()) => s.delivered(),
                 Err(reason) => {
-                    self.location = target.location();
                     s.uncertain = true;
                     s.fail(reason);
+                    self.location.update(self.session.id, target.location());
                 }
             }
         } else {
@@ -160,23 +192,38 @@ impl Controller {
         let state = &mut self.state;
         let s = &mut state.session;
         if cmd.request <= state.request || cmd.id != s.id {
+            diagnostic!(
+                "event=stale_request session={} action={:?}",
+                s.id,
+                cmd.action
+            );
             return;
         }
         state.request = cmd.request;
+        if !matches!(cmd.action, Action::Check | Action::Start) {
+            diagnostic!(
+                "event=command session={} action={:?} phase={:?}",
+                s.id,
+                cmd.action,
+                s.phase
+            );
+        }
         match cmd.action {
             Action::Configure => {
                 if let Some(prefs) = cmd.settings {
-                    if save(&self.preferences, prefs).is_ok() {
-                        state.settings = prefs;
-                        state.notice.clear()
-                    } else {
+                    if let Err(error) = save(&self.preferences, prefs) {
+                        diagnostic!("event=settings_failed kind={:?}", error.kind());
                         state.notice =
                             "Unable to save settings. Check the configuration directory.".into()
+                    } else {
+                        state.settings = prefs;
+                        state.notice.clear()
                     }
                 }
             }
             Action::Start if matches!(s.phase, Phase::Idle | Phase::Sent) => {
                 *s = Session::new(s.id + 1, false);
+                diagnostic!("event=start session={}", s.id);
                 state.target = None;
                 state.location = Location::Unavailable;
                 let target = match Target::bind() {
@@ -187,6 +234,12 @@ impl Controller {
                     }
                 };
                 s.armed = target.terminal && state.settings.live;
+                diagnostic!(
+                    "event=bound session={} terminal={} live={}",
+                    s.id,
+                    target.terminal,
+                    s.armed
+                );
                 state.target = Some(target);
                 state.location = Location::Here;
                 let (tx, rx) = mpsc::sync_channel(64);
@@ -211,8 +264,13 @@ impl Controller {
                 };
                 let was_here = state.location == Location::Here;
                 let guard = target::FocusGuard::watch();
-                state.location = t.location();
+                state.location.update(s.id, t.location());
                 if !was_here || state.location != Location::Here {
+                    diagnostic!(
+                        "event=enter_skipped session={} reason=focus location={:?}",
+                        s.id,
+                        state.location
+                    );
                     s.error = "Enter skipped because focus changed. Recording continues.".into();
                     return;
                 }
@@ -258,7 +316,7 @@ impl Controller {
                 // Keep the return affordance accurate without retrying the
                 // failed write or replacing its explanation.
                 if let Some(target) = &state.target {
-                    state.location = target.location();
+                    state.location.update(state.session.id, target.location());
                 }
             }
             Action::Check if s.capturing() || matches!(s.phase, Phase::Review | Phase::Waiting) => {
@@ -288,6 +346,11 @@ impl Controller {
             if state.session.phase == Phase::Error {
                 state.session.error = format!("Enter skipped — {}", state.session.error);
             } else if state.session.phase == Phase::Review {
+                diagnostic!(
+                    "event=enter_skipped session={} reason=pending location={:?}",
+                    state.session.id,
+                    state.location
+                );
                 state.session.error =
                     "Enter skipped because focus changed. Review the remaining words.".into();
             }
@@ -309,11 +372,16 @@ impl Controller {
             (Some(guard), Some(target)) => guard.submit(target),
             _ => Err("Enter skipped because the destination could not be verified."),
         };
+        diagnostic!(
+            "event=enter session={} ok={}",
+            state.session.id,
+            result.is_ok()
+        );
         match result {
             Ok(()) => state.session.settle(),
             Err(reason) => {
                 if let Some(target) = &state.target {
-                    state.location = target.location();
+                    state.location.update(state.session.id, target.location());
                 }
                 state.session.fail(reason);
             }
@@ -428,6 +496,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let worker = audio::worker(model_dir)?;
     let server = UnixListener::bind(&path)?;
     fs::set_permissions(&path, Permissions::from_mode(0o600))?;
+    diagnostic!("event=ready");
     // One UI owns the socket and the microphone. A new connection starts empty.
     for incoming in server.incoming() {
         let Ok(stream) = incoming else { continue };
@@ -460,7 +529,15 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             preferences: preferences.clone(),
             enter: None,
         };
-        let _ = controller.run(stream);
+        diagnostic!("event=connected");
+        let result = controller.run(stream);
+        let s = &controller.state.session;
+        diagnostic!(
+            "event=disconnected session={} phase={:?} error={:?}",
+            s.id,
+            s.phase,
+            result.err().map(|e| e.kind())
+        );
     }
     Ok(())
 }

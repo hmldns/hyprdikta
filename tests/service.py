@@ -41,7 +41,8 @@ with tempfile.TemporaryDirectory(prefix="hd-test.", dir="/tmp") as work:
                 "pid": os.getpid(),
                 "mapped": True,
                 "class": "editor",
-                "stableId": "original",
+                "stableId": "private-window-id",
+                "title": "private-title-marker",
             }
         )
     )
@@ -61,9 +62,12 @@ with tempfile.TemporaryDirectory(prefix="hd-test.", dir="/tmp") as work:
         HYPRDIKTA_FIXTURE=str(root / "spikes/tinyasr/assets/jfk.wav"),
     )
     t = time.monotonic()
-    proc = subprocess.Popen(
-        [root / "target/release/hyprdikta", root / "spikes/tinyasr/assets"], env=env
-    )
+    log = tmp / "engine.log"
+    with log.open("wb") as diagnostics:
+        proc = subprocess.Popen(
+            [root / "target/release/hyprdikta", root / "spikes/tinyasr/assets"],
+            env=env, stderr=diagnostics,
+        )
     try:
         path = str(tmp / "hyprdikta/v1.sock")
         for _ in range(100):
@@ -258,3 +262,11 @@ with tempfile.TemporaryDirectory(prefix="hd-test.", dir="/tmp") as work:
         proc.terminate()
         proc.wait(timeout=3)
         monitor.close()
+    events = log.read_text()
+    for marker in ("event=recording", "event=commit", "repeated=false", "to=Away", "to=Here",
+                   "event=type_failed", "uncertain=true", "event=error", "Capture stopped unexpectedly"):
+        assert marker in events, marker
+    assert events.count("event=type_start ") == events.count("event=type_end ") == 2
+    for private in ("private-window-id", "private-title-marker", "Americans", "fellow", expected, work):
+        assert private not in events, "sensitive data in service log"
+    print("Journal diagnostics and transcript and window privacy checks passed.")

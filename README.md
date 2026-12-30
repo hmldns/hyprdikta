@@ -38,6 +38,18 @@ After two seconds without interaction, the compact toolbar fades over 1.1 second
 - Omarchy controls load from the installed shell. To force the Qt fallback, run `HYPRDIKTA_THEME=plain ./manage install`. No desktop plugin or changes to packaged files are required.
 - Run `./manage install` again to update. The installer verifies managed files before replacement. `./manage uninstall` removes the launcher, desktop entry, service units, app and model copies. Preferences and the build cache in the checkout remain.
 
+## Diagnose a glitch
+
+Inspect the user journal for the time of the incident. Use `-f` to follow it live.
+
+```sh
+journalctl --user -u hyprdikta.service -u hyprdikta-ui.service --since "10 minutes ago" -o short-iso-precise
+```
+
+The engine writes session events to stderr, captured by systemd under its normal retention policy. Session numbers restart on each widget connection. Check focus transitions, recognition commits, typing attempts and durations, Enter and errors. `repeated=true` means a recognition update or typing batch included at least 12 consecutive identical characters. A successful helper exit cannot verify what the destination received or detect keyboard repeat there.
+
+Diagnostics exclude words, audio, individual keys, target titles and window identifiers. Timing, counts and terminal status still reveal activity. Review journal excerpts before sharing, especially desktop startup messages which may contain local paths.
+
 ## Test and develop
 
 ```sh

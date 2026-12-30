@@ -126,6 +126,21 @@ pub struct Session {
     #[serde(skip)]
     pub control: Control,
 }
+// Report only whether a long single-character run came from recognition.
+// A repeated key downstream of the typing helper is invisible to the engine.
+pub(crate) fn repeated(text: &str) -> bool {
+    let mut last = None;
+    let mut count = 0;
+    for ch in text.chars() {
+        count = if last == Some(ch) { count + 1 } else { 1 };
+        if count >= 12 {
+            return true;
+        }
+        last = Some(ch);
+    }
+    false
+}
+
 impl Session {
     pub fn new(id: u64, live: bool) -> Self {
         Self {
@@ -148,7 +163,13 @@ impl Session {
             self.control.finish()
         }
     }
-    pub fn fail(&mut self, reason: &str) {
+    pub fn fail(&mut self, reason: &'static str) {
+        diagnostic!(
+            "event=error session={} phase={:?} uncertain={} reason={reason:?}",
+            self.id,
+            self.phase,
+            self.uncertain
+        );
         self.control.cancel();
         self.phase = Phase::Error;
         self.armed = false;
@@ -159,14 +180,29 @@ impl Session {
             return;
         }
         match event {
-            Recognition::Started if self.phase == Phase::Starting => self.phase = Phase::Recording,
+            Recognition::Started if self.phase == Phase::Starting => {
+                diagnostic!("event=recording session={}", self.id);
+                self.phase = Phase::Recording
+            }
             Recognition::Started => (),
             Recognition::Partial(text) => self.partial = text,
             Recognition::Commit(delta) => {
+                diagnostic!(
+                    "event=commit session={} chars={} repeated={}",
+                    self.id,
+                    delta.chars().count(),
+                    repeated(&delta)
+                );
                 self.pending.push_str(&delta);
                 self.partial.clear();
             }
             Recognition::Replace(text) => {
+                diagnostic!(
+                    "event=replace session={} chars={} repeated={}",
+                    self.id,
+                    text.chars().count(),
+                    repeated(&text)
+                );
                 self.partial.clear();
                 if let Some(rest) = text.strip_prefix(&self.sent) {
                     self.pending = rest.into()
@@ -177,6 +213,12 @@ impl Session {
                 }
             }
             Recognition::Finished => {
+                diagnostic!(
+                    "event=finished session={} pending={} sent={}",
+                    self.id,
+                    self.pending.chars().count(),
+                    self.sent.chars().count()
+                );
                 self.partial.clear();
                 if self.pending.is_empty() && self.sent.is_empty() {
                     self.fail("No speech detected. Check the default microphone and try again.")
@@ -213,6 +255,12 @@ impl Session {
 mod tests {
     use super::*;
     use Recognition::*;
+    #[test]
+    fn repeated_runs_are_counted_in_characters() {
+        assert!(!repeated("abcabcabcabcabcabc"));
+        assert!(!repeated(&"я".repeat(11)));
+        assert!(repeated(&format!("start{}end", "я".repeat(12))));
+    }
     #[test]
     fn old_preferences_get_idle_defaults() {
         let settings: Settings =
