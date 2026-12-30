@@ -35,7 +35,9 @@ fn now() -> i64 {
 #[serde(tag = "op", rename_all = "lowercase")]
 pub enum Request {
     List {
+        #[serde(default)]
         page: u32,
+        before: Option<i64>,
     },
     Open {
         entry: i64,
@@ -218,14 +220,21 @@ impl History {
         self.prune(now())?;
         let db = self.connection()?;
         match req {
-            Request::List { page } => {
+            Request::List { page, before } => {
+                // A row can disappear (or a recording finish) between scrolls.
+                // Continue from the last ID so offsets cannot skip or repeat text.
                 let mut stmt = db.prepare(
                     "SELECT id, started, verdict, substr(body,1,120), sent, updated
-                    FROM runs WHERE id!=?3 ORDER BY id DESC LIMIT ?1 OFFSET ?2",
+                    FROM runs WHERE id!=?3 AND id<?4 ORDER BY id DESC LIMIT ?1 OFFSET ?2",
                 )?;
                 let mut items = stmt
                     .query_map(
-                        [PAGE + 1, i64::from(page) * PAGE, self.row.unwrap_or(0)],
+                        [
+                            PAGE + 1,
+                            i64::from(page) * PAGE,
+                            self.row.unwrap_or(0),
+                            before.unwrap_or(i64::MAX),
+                        ],
                         |r| entry(r, self.days),
                     )?
                     .collect::<Result<Vec<_>, _>>()?;
@@ -323,9 +332,42 @@ mod tests {
     fn list(h: &mut History) -> Value {
         // Inspect checkpoints as they would appear after a lost connection.
         let active = h.row.take();
-        let rows = h.request(Request::List { page: 0 }, 1, true)["items"].take();
+        let rows = h.request(
+            Request::List {
+                page: 0,
+                before: None,
+            },
+            1,
+            true,
+        )["items"]
+            .take();
         h.row = active;
         rows
+    }
+    #[test]
+    fn scroll_after_delete_keeps_the_next_entry_and_full_text() {
+        let mut h = history();
+        let text = "Long dictation. ".repeat(20);
+        for id in 1..=PAGE + 2 {
+            let mut s = Session::new(id as u64, Insertion::Live);
+            h.begin(true);
+            s.event(Commit(text.clone()));
+            h.checkpoint(&s, false);
+            h.finish();
+        }
+        let first = list(&mut h);
+        assert_eq!(first.as_array().unwrap().len(), PAGE as usize);
+        let before = first[PAGE as usize - 1]["id"].as_i64();
+        h.request(Request::Delete { entry: PAGE + 2 }, 2, true);
+        let older = h.request(Request::List { page: 0, before }, 3, true);
+        assert_eq!(older["more"], false);
+        assert_eq!(older["items"][0]["id"], 2);
+        assert_eq!(older["items"][1]["id"], 1);
+        assert_eq!(older["items"][1]["text"].as_str().unwrap().len(), 120);
+        assert_eq!(
+            h.request(Request::Open { entry: 1 }, 4, true)["item"]["text"],
+            text
+        );
     }
     #[test]
     fn active_run_is_private_and_protected() {
@@ -335,7 +377,14 @@ mod tests {
         h.checkpoint(&s, false);
         let entry = h.row.unwrap();
         assert_eq!(
-            h.request(Request::List { page: 0 }, 1, false)["items"],
+            h.request(
+                Request::List {
+                    page: 0,
+                    before: None
+                },
+                1,
+                false
+            )["items"],
             json!([])
         );
         for req in [Request::Open { entry }, Request::Delete { entry }] {
