@@ -14,6 +14,8 @@ from pathlib import Path
 root = Path(__file__).resolve().parents[1]
 parser = argparse.ArgumentParser()
 parser.add_argument("--long", action="store_true")
+parser.add_argument("--models", type=Path, default=root / "spikes/tinyasr/assets",
+                    help="Check every language exposed by this model directory")
 args = parser.parse_args()
 with tempfile.TemporaryDirectory(prefix="hd-test.", dir="/tmp") as work:
     tmp = Path(work)
@@ -74,7 +76,7 @@ with tempfile.TemporaryDirectory(prefix="hd-test.", dir="/tmp") as work:
     log = tmp / "engine.log"
     with log.open("wb") as diagnostics:
         proc = subprocess.Popen(
-            [tmp / "engine", root / "spikes/tinyasr/assets"],
+            [tmp / "engine", args.models],
             env=env, stderr=diagnostics,
         )
     try:
@@ -130,6 +132,30 @@ with tempfile.TemporaryDirectory(prefix="hd-test.", dir="/tmp") as work:
 
         receive()
         print("cold service ms", round((time.monotonic() - t) * 1000), flush=True)
+        choices = [entry["value"] for entry in state["languages"]]
+        assert len(set(choices)) == len(choices)
+        assert {"en", "ru", "uk"}.issubset(choices)
+        catalog = json.loads((root / "src/packs.json").read_text())
+        expected_codes = {code for pack in catalog
+                          if (args.models / (pack["id"] + ".tzf")).is_file()
+                          for code in pack["languages"]}
+        assert set(choices) == expected_codes
+        send("configure", settings={"language": "../missing"})
+        receive()
+        assert "languages" not in state and state["settings"]["language"] == "en"
+        assert "installed" in state["notice"]
+        # A recording event proves that TinyASR accepted the model and code.
+        # The fixture is English. This does not measure accuracy in other languages.
+        for code in choices:
+            send("configure", settings={"language": code})
+            receive()
+            assert state["settings"]["language"] == code and not state["notice"]
+            send("start")
+            until(lambda: session["phase"] in ("recording", "error"))
+            assert session["phase"] == "recording", (code, session["error"])
+            send("cancel")
+            until(lambda: session["phase"] == "idle")
+        print("Recognition sessions opened for", ", ".join(choices), flush=True)
         window = json.loads((tmp / "window").read_text())
         for title, message in [
             ("hyprdikta · Settings", "Focus the window"),

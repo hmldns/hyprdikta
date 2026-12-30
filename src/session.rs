@@ -4,23 +4,6 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicU8, Ordering};
 
 #[derive(Default, Debug, Clone, Copy, Serialize, Deserialize)]
-#[serde(rename_all = "lowercase")]
-pub enum Language {
-    #[default]
-    En,
-    Ru,
-    Uk,
-}
-impl Language {
-    pub fn code(self) -> &'static str {
-        match self {
-            Self::En => "en",
-            Self::Ru => "ru",
-            Self::Uk => "uk",
-        }
-    }
-}
-#[derive(Default, Debug, Clone, Copy, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum Dock {
     #[default]
@@ -62,10 +45,10 @@ fn read_insertion<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Insertion, D
     })
 }
 
-#[derive(Debug, Clone, Copy, Serialize, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields, rename_all = "camelCase")]
 pub struct Settings {
-    pub language: Language,
+    pub language: String,
     #[serde(alias = "live", deserialize_with = "read_insertion")]
     pub insertion: Insertion,
     pub immediate: bool,
@@ -81,7 +64,7 @@ pub struct Settings {
 impl Default for Settings {
     fn default() -> Self {
         Self {
-            language: Language::En,
+            language: "en".into(),
             insertion: Insertion::Live,
             immediate: true,
             keep_open: false,
@@ -305,7 +288,7 @@ mod tests {
         let legacy: Settings = serde_json::from_str(r#"{"preview":"rolling"}"#).unwrap();
         assert!(legacy.speech_indicator && matches!(legacy.preview, Preview::Off));
         assert_eq!((settings.transparency, settings.fade_delay), (70, 2));
-        assert_eq!(settings.language.code(), "uk");
+        assert_eq!(settings.language, "uk");
         assert!(matches!(settings.preview, Preview::Off));
     }
 

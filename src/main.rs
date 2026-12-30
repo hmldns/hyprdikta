@@ -9,6 +9,7 @@ macro_rules! diagnostic {
 
 mod audio;
 mod focus;
+mod packs;
 mod session;
 mod target;
 
@@ -68,6 +69,8 @@ struct State {
     target: Option<Target>,
     location: Location,
     settings: Settings,
+    #[serde(skip)]
+    languages: Vec<packs::Language>,
     notice: String,
 }
 impl Location {
@@ -82,7 +85,18 @@ impl Location {
 impl State {
     fn snapshot(&mut self, stream: &mut UnixStream) -> io::Result<()> {
         self.sequence += 1;
-        let mut data = serde_json::to_vec(self)?;
+        // Send choices once per connection, never on each partial transcript.
+        #[derive(Serialize)]
+        struct Snapshot<'a> {
+            #[serde(flatten)]
+            state: &'a State,
+            #[serde(skip_serializing_if = "Option::is_none")]
+            languages: Option<&'a [packs::Language]>,
+        }
+        let mut data = serde_json::to_vec(&Snapshot {
+            state: self,
+            languages: (self.sequence == 1).then_some(&self.languages),
+        })?;
         data.push(b'\n');
         stream.write_all(&data)
     }
@@ -147,7 +161,7 @@ impl State {
     }
 }
 
-fn save(path: &Path, prefs: Settings) -> io::Result<()> {
+fn save(path: &Path, prefs: &Settings) -> io::Result<()> {
     let tmp = path.with_extension("json.tmp");
     let mut out = File::options()
         .create(true)
@@ -155,7 +169,7 @@ fn save(path: &Path, prefs: Settings) -> io::Result<()> {
         .write(true)
         .mode(0o600)
         .open(&tmp)?;
-    serde_json::to_writer_pretty(&mut out, &prefs)?;
+    serde_json::to_writer_pretty(&mut out, prefs)?;
     out.flush()?;
     fs::rename(tmp, path)
 }
@@ -217,7 +231,9 @@ impl Controller {
         match cmd.action {
             Action::Configure => {
                 if let Some(prefs) = cmd.settings {
-                    if let Err(error) = save(&self.preferences, prefs) {
+                    if !state.languages.iter().any(|l| l.value == prefs.language) {
+                        state.notice = "Choose an installed recognition language.".into();
+                    } else if let Err(error) = save(&self.preferences, &prefs) {
                         diagnostic!("event=settings_failed kind={:?}", error.kind());
                         state.notice =
                             "Unable to save settings. Check the configuration directory.".into()
@@ -232,6 +248,15 @@ impl Controller {
                 diagnostic!("event=start session={id}");
                 state.target = None;
                 state.location = Location::Unavailable;
+                let Some(language) = state
+                    .languages
+                    .iter()
+                    .find(|l| l.value == state.settings.language)
+                else {
+                    *s = Session::new(id, Insertion::Review);
+                    s.fail("Choose an installed language in Settings.");
+                    return;
+                };
                 let target = match Target::bind() {
                     Ok(t) => t,
                     Err(error) => {
@@ -261,7 +286,7 @@ impl Controller {
                     .worker
                     .try_send(audio::Request {
                         meter: self.meter.clone(),
-                        language: state.settings.language,
+                        language: language.clone(),
                         control: s.control.clone(),
                         events: tx,
                     })
@@ -505,6 +530,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         .join("hyprdikta");
     fs::create_dir_all(&config)?;
     let preferences = config.join("settings.json");
+    let languages = packs::installed(&model_dir);
     let worker = audio::worker(model_dir)?;
     let server = UnixListener::bind(&path)?;
     fs::set_permissions(&path, Permissions::from_mode(0o600))?;
@@ -512,7 +538,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     // One UI owns the socket and the microphone. A new connection starts empty.
     for incoming in server.incoming() {
         let Ok(stream) = incoming else { continue };
-        let (settings, notice) = match fs::read(&preferences) {
+        let (settings, mut notice) = match fs::read(&preferences) {
             Ok(data) => serde_json::from_slice(&data)
                 .map(|s| (s, String::new()))
                 .unwrap_or_else(|_| {
@@ -523,6 +549,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 }),
             Err(_) => (Settings::default(), String::new()),
         };
+        if !languages.iter().any(|l| l.value == settings.language) {
+            notice = "Saved language unavailable. Choose an installed language.".into();
+        }
         let state = State {
             version: VERSION,
             sequence: 0,
@@ -531,6 +560,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             target: None,
             location: Location::Unavailable,
             settings,
+            languages: languages.clone(),
             notice,
         };
         let mut controller = Controller {

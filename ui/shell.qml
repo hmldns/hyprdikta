@@ -8,6 +8,7 @@ ShellRoot {
     id: app
     Look { id: look }
     property var snapshot: null
+    property var languages: []
     property var prefs: ({language:"en", immediate:true, insertion:"live", keepOpen:false, preview:"off", speechIndicator:true, dock:"bottom-left", swipe:true, fadeIdle:true, transparency:70, fadeDelay:2})
     property int serial: 0
     readonly property var candidate: Hyprland.activeToplevel?.lastIpcObject
@@ -180,6 +181,7 @@ ShellRoot {
             panel.freeze()
         else if (shown && next.session.phase!=="idle")
             panel.outgoing=null
+        if (next.languages) languages=next.languages
         snapshot=next
         if (next.request>=serial) prefs=next.settings
         if (prev!==phase) {
@@ -278,6 +280,7 @@ ShellRoot {
         id: settingsWindow
         theme: look
         settings: app.prefs
+        languages: app.languages
         notice: app.snapshot?.notice || ""
         onChange: (key,value)=>app.update(key,value)
     }

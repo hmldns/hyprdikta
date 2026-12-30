@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Per-user setup. With DESTDIR, exercise packaging without touching the desktop."""
 
+import gzip
 import hashlib
 import json
 import os
@@ -86,7 +87,58 @@ def build():
         )
 
 
-def install():
+catalog = {p["id"]: p["languages"] for p in json.loads(Path("src/packs.json").read_text())}
+default_pack = "en-ru-uk"
+
+
+def list_languages():
+    for pack, languages in catalog.items():
+        names = ", ".join(f"{label} ({code})" for code, label in languages.items())
+        installed = " [installed]" if (app / "models" / f"{pack}.tzf").is_file() else ""
+        print(f"{pack:20} {names}{installed}")
+
+
+def selected_packs(by_code):
+    requested = set(os.environ.get("PACKS", "").split())
+    if by_code:
+        codes = os.environ.get("CODE", "").split()
+        if not codes:
+            sys.exit("Specify a language, e.g. make install-language CODE=de")
+        for code in codes:
+            # Catalog order prefers dedicated models for Bengali and Persian.
+            pack = next((k for k, options in catalog.items() if code in options), None)
+            if not pack:
+                sys.exit(f"Unknown language {code!r}. Run make list-languages.")
+            requested.add(pack)
+    unknown = requested.difference(catalog)
+    if unknown:
+        sys.exit(f"Unknown packs {sorted(unknown)}. Run make list-languages.")
+    installed = {f.stem for f in (app / "models").glob("*.tzf")}
+    return requested | installed | {default_pack}
+
+
+def stage_models(folder, packs):
+    assets = Path("spikes/tinyasr/assets")
+    folder.mkdir()
+    for name in (f"{default_pack}.tzf", "silero_vad.onnx"):
+        shutil.copy2(assets / name, folder / name)
+    # Read exact Git objects from the same pinned revision as the library.
+    # A partial clone fetches missing blobs on demand and caches them for updates.
+    rev = Path("scripts/tinyasr.rev").read_text().strip()
+    for pack in sorted(packs - {default_pack}):
+        if pack not in catalog:
+            sys.exit(f"Installed pack {pack!r} is absent from the current catalog.")
+        print(f"Preparing {pack}.tzf", flush=True)
+        with tempfile.TemporaryFile() as archive:
+            sp.run(["git", "-C", "spikes/tinyasr/upstream", "-c", "fetch.fsckObjects=true",
+                    "cat-file", "blob", f"{rev}:models/{pack}.tzf.gz"], check=True, stdout=archive)
+            archive.seek(0)
+            with gzip.GzipFile(fileobj=archive) as data, (folder / f"{pack}.tzf").open("wb") as out:
+                shutil.copyfileobj(data, out)
+
+
+def install(by_code=False):
+    packs = selected_packs(by_code)
     require("pw-record", "hyprctl", "timeout", "qs", "sed", "cp", "mkdir")
     if not staged:
         require("systemctl")
@@ -104,9 +156,7 @@ def install():
         shutil.copy2("target/release/hyprdikta-type", dest / "hyprdikta-type")
         shutil.copy2("LICENSE", dest)
         shutil.copy2("spikes/tinyasr/upstream/LICENSE", dest / "TinyASR.LICENSE")
-        (dest / "models").mkdir()
-        for name in ("en-ru-uk.tzf", "silero_vad.onnx"):
-            shutil.copy2(Path("spikes/tinyasr/assets") / name, dest / "models")
+        stage_models(dest / "models", packs)
         records = {
             str((app / file.relative_to(dest)).relative_to(home)): digest(file)
             for file in dest.rglob("*")
@@ -152,6 +202,10 @@ def uninstall():
 
 if __name__ == "__main__":
     match sys.argv[1:]:
+        case ["list-languages"]:
+            list_languages()
+        case ["install-language"]:
+            install(by_code=True)
         case ["install"]:
             install()
         case ["build"]:

@@ -6,6 +6,7 @@ FloatingWindow {
     id: window
     required property var theme
     required property var settings
+    required property var languages
     required property string notice
     signal change(string key, var value)
     visible: false
@@ -140,7 +141,7 @@ FloatingWindow {
                     theme: window.theme
                     width: parent.width
                     label: "Recognition language"
-                    options: [{value:"en",label:"English"}, {value:"ru",label:"Русский"}, {value:"uk",label:"Українська"}]
+                    options: window.languages
                     value: window.settings.language
                     onChanged: value => window.change("language",value)
                 }

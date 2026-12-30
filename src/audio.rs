@@ -1,4 +1,5 @@
-use crate::session::{Control, Language, Recognition};
+use crate::packs::Language;
+use crate::session::{Control, Recognition};
 use std::{
     io::{self, Read},
     os::fd::AsRawFd,
@@ -48,12 +49,19 @@ pub fn worker(folder: PathBuf) -> Result<SyncSender<Request>, String> {
     let (tx, rx) = mpsc::sync_channel::<Request>(1);
     let (ready, start) = mpsc::channel();
     thread::spawn(move || {
-        let Ok(mut models) =
-            Models::load_file(folder.join("en-ru-uk.tzf"), folder.join("silero_vad.onnx"))
-        else {
+        let load = |id: &str| {
+            let mut models = Models::load_file(
+                folder.join(format!("{id}.tzf")),
+                folder.join("silero_vad.onnx"),
+            )
+            .map_err(|_| "TinyASR model loading failed. Verify the installation.")?;
+            models.set_threads(2);
+            Ok::<_, &'static str>(models)
+        };
+        let mut current = String::from("en-ru-uk");
+        let Ok(mut models) = load(&current) else {
             return;
         };
-        models.set_threads(2);
         if ready.send(()).is_err() {
             return;
         }
@@ -61,7 +69,17 @@ pub fn worker(folder: PathBuf) -> Result<SyncSender<Request>, String> {
             if request.control.cancelled() {
                 continue;
             }
-            let result = capture(&models, &request);
+            // A change applies at the next recording boundary, never mid-sentence.
+            let result = (|| {
+                if current != request.language.pack {
+                    models = load(&request.language.pack)?;
+                    current.clone_from(&request.language.pack);
+                }
+                if request.control.cancelled() || request.control.stopping() {
+                    return Ok(());
+                }
+                capture(&models, &request)
+            })();
             if !request.control.cancelled() {
                 let _ = request.events.send(match result {
                     Ok(()) => Recognition::Finished,
@@ -98,7 +116,7 @@ fn capture(models: &Models, req: &Request) -> Result<(), &'static str> {
     let start = Instant::now();
     let mut session = Session::new(
         models,
-        req.language.code(),
+        &req.language.value,
         Options {
             beam: 4,
             clock: Some(Box::new(move || start.elapsed().as_secs_f64())),
