@@ -14,6 +14,21 @@ HYPRDIKTA_THEME=plain ./tests/nested
 
 The setup step uses curl to fetch the public sample. The probe uses FFmpeg for file input. The nested tests require jq and Alacritty. The benchmark uses Linux cgroup v2, procfs and systemd user services. Leave their temporary desktop untouched while they run. They use fixture audio and disposable terminal readers. See [review notes](specs/review.md) for coverage and hardware checks.
 
+## Check additional language packs
+
+After fixture setup, install into a temporary directory to leave the running desktop untouched.
+
+```sh
+stage=$(mktemp -d)
+make install-language CODE="de es" DESTDIR="$stage"
+make install PACKS=en-fa DESTDIR="$stage"
+make verify DESTDIR="$stage"
+python3 tests/service.py --models "$stage/.local/share/hyprdikta/models"
+make uninstall DESTDIR="$stage"
+```
+
+The test starts a recognition session for each advertised code using a simulated microphone, then runs the English insertion checks. [The catalog](../src/packs.json) drives both the installer and Settings. Match entries to the upstream model codes when updating the [pinned revision](../scripts/tinyasr.rev).
+
 ## File transcription benchmark
 
 On a Lenovo Legion Tab Gen 5 running Omarchy, we decoded the same 11-second [English speech sample](../spikes/tinyasr/README.md#inputs) with three TinyASR CPU implementations. All produced the same transcript. NEON and I8MM are Arm CPU instructions. No GPU was involved.

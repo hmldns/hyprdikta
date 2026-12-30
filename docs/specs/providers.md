@@ -1,6 +1,17 @@
 # Recognition provider design
 
-Draft contract for implementation after the spikes. A provider interprets audio. It has no access to focused windows, insertion, shell commands or rewrite credentials.
+## Provider status
+
+| Provider | Availability | Where audio goes |
+|---|---|---|
+| [TinyASR](https://github.com/dkaraush/tinyasr) | Available now with [local language packs](../languages.md) | Stays on the device |
+| [ElevenLabs Scribe](https://elevenlabs.io/docs/overview/capabilities/speech-to-text) | Planned, optional | Would require sending audio to ElevenLabs |
+
+No cloud provider is enabled or available in this build. Deepgram appears below as a design reference only.
+
+## Proposed contract
+
+A provider interprets audio. It has no access to focused windows, insertion, shell commands or rewrite credentials.
 
 ## Typed interface
 

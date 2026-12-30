@@ -22,9 +22,23 @@ Installation starts the services in this session with the microphone off. Keep `
 
 ## Language packs
 
-Choose **English**, **Русский** or **Українська** in Settings before recording. English is the initial default. The app remembers your choice and uses one language per recording.
+The default pack includes English, Russian and Ukrainian. Open `hyprdikta settings` and choose **Recognition language**. English is the initial default. The app remembers your choice and uses one language per recording.
 
-The [pinned TinyASR revision](https://github.com/dkaraush/tinyasr/tree/c2e03f26442ab2e4b9e14c3919a85eede2f86d84/models) contains 38 speech recognition packs, including options for Spanish, German, Japanese and many other languages. hyprdikta downloads only `en-ru-uk.tzf` and the voice activity detector. The engine and Settings currently support that single pack. Copying another pack into the models folder won't enable it.
+1. From the checkout, run `make list-languages` to see [pack IDs and language codes](languages.md). Installed packs have an `[installed]` marker.
+2. Finish or discard any pending dictation before installing. Installation restarts the user services and clears the session. A first download needs internet access.
+3. Run `make install-language CODE=de` to add German. That also installs French because they share the `fr-de` pack.
+4. Open Settings and select the language. Test it in an empty prompt with **Review first**. Changing the language takes effect on the next recording.
+
+You can also install several languages together. Pick either command below.
+
+```sh
+make install-language CODE="es ja zh-Hant"
+make install PACKS="en-es-it-pt ja zh"
+```
+
+Both commands keep the default pack and any previously installed packs. A normal `make install` preserves them on update. Only the current model stays loaded between recordings. Use `make verify` to check installation integrity. If the saved language is unavailable, select an installed one before recording.
+
+Additional packs are experimental. The English fixture checks transcription and insertion. We also opened recognition sessions in French, German, Italian, Persian (`en-fa`), Portuguese, Russian, Spanish and Ukrainian. Those checks cover model loading and selection. Recognition quality and typing behavior across other languages, scripts and applications still need testing.
 
 ## First dictation
 

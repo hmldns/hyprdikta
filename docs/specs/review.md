@@ -45,7 +45,7 @@ In a stress test with two raw Alacritty readers, switching focus during a long h
 
 ## Open checks and limits
 
-- [ ] Check actual microphone switching, release, accuracy and latency for the three languages. Measure battery impact during ordinary use. No personal audio was used for automated acceptance.
+- [ ] Check actual microphone switching, release, accuracy and latency for the three default languages and additional installed packs. Measure battery impact during ordinary use. No personal audio was used for automated acceptance.
 - [ ] Check touch routing and rotation on hardware. The nested test enables mouse events on a test copy of the swipe area. The installed version accepts touch only. The 64 × 10 edge surface can intercept other gestures there. Disable it in Settings if necessary.
 - [ ] Finish the [visual matrix](design.md#4-acceptance-checks), including narrow widths, all corners, theme transitions, reduced motion, Settings keyboard navigation and marker pass-through.
 - [ ] Repeat the existing-text test and watch for stray characters. Intermittently the nested raw reader had one extra leading byte before the expected phrase. The cause is unresolved. Subsequent runs passed byte-for-byte, including the Qt fallback. The test now checks for input before activation and before the first commit.
