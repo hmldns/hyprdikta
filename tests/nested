@@ -93,6 +93,36 @@ wait_for '.phase=="recording"'
 ipc cancel
 wait_for '.phase=="idle"'
 echo "Simulated edge swipe started the recording."
+# Send only to the raw nested reader. Interrupt after delivery starts, wait
+# beyond key repeat delay, then confirm fresh Unicode input still works.
+python - "$work/typed" <<'CHECK'
+from pathlib import Path
+import os, subprocess, sys, time
+output = Path(sys.argv[1])
+assert output.parent == Path(os.environ["WAYLAND_DISPLAY"]).parent
+assert output.parent.name.startswith("hd-test.") and not output.read_bytes()
+helper = "target/release/hyprdikta-type"
+with subprocess.Popen([helper, "-"], stdin=subprocess.PIPE, stdout=subprocess.PIPE) as p:
+    p.stdin.write(b"d" * 4096)
+    p.stdin.close()
+    assert p.stdout.read(1) == b"1"
+    deadline = time.monotonic() + 2
+    while output.stat().st_size == 0 and time.monotonic() < deadline:
+        time.sleep(.001)
+    p.kill()
+    p.wait()
+time.sleep(.15)
+prefix = output.read_bytes()
+assert 0 < len(prefix) < 4096 and prefix == b"d" * len(prefix)
+time.sleep(1)
+assert output.read_bytes() == prefix, "typing continued after interruption"
+sample = " café Київ привет 🙂".encode()
+assert subprocess.run([helper, "-"], input=sample, stdout=subprocess.PIPE, check=True, timeout=3).stdout == b"1"
+time.sleep(.2)
+assert output.read_bytes() == prefix + sample
+output.write_bytes(b"")
+CHECK
+echo "Interrupted virtual typing stopped repeating and the next write succeeded."
 [[ ! -s $work/typed ]] || { echo "Unexpected terminal input before dictation"; exit 1; }
 # Only the dedicated button may send Return. The terminal is a raw
 # byte collector without a shell prompt or a command interpreter.

@@ -3,7 +3,7 @@ use serde::Serialize;
 use serde_json::Value;
 use std::{
     fs,
-    io::Write,
+    io::{Read, Write},
     process::{Command, Stdio},
 };
 
@@ -165,67 +165,83 @@ impl Target {
     }
 }
 
-// A dedicated event stream for each text write or explicit submission.
-// A switch away and back still invalidates that operation.
-pub struct FocusGuard(std::os::unix::net::UnixStream);
+pub use crate::focus::FocusGuard;
+
+#[derive(Debug, PartialEq)]
+pub enum Delivery {
+    Sent,
+    Held,
+    Uncertain(&'static str),
+}
 
 impl FocusGuard {
-    pub fn watch() -> Option<Self> {
-        let dir = std::path::PathBuf::from(std::env::var_os("XDG_RUNTIME_DIR")?)
-            .join("hypr")
-            .join(std::env::var_os("HYPRLAND_INSTANCE_SIGNATURE")?);
-        let socket = std::os::unix::net::UnixStream::connect(dir.join(".socket2.sock")).ok()?;
-        socket.set_nonblocking(true).ok()?;
-        Some(Self(socket))
-    }
-
-    fn unchanged(&mut self) -> bool {
-        use std::io::{ErrorKind, Read};
-        let mut events = Vec::new();
-        let result = Read::by_ref(&mut self.0)
-            .take(65536)
-            .read_to_end(&mut events);
-        matches!(result, Err(e) if e.kind()==ErrorKind::WouldBlock)
-            && (events.is_empty() || events.ends_with(b"\n"))
-            && !events.split(|&c| c == b'\n').any(|line| {
-                [
-                    b"activewindow>>".as_slice(),
-                    b"activewindowv2>>",
-                    b"workspace>>",
-                    b"workspacev2>>",
-                    b"focusedmon>>",
-                    b"activespecial>>",
-                ]
-                .iter()
-                .any(|key| line.starts_with(key))
-            })
-    }
-
     // Virtual typing cannot be atomic. Stop the helper on a switch and
     // never replay a possibly delivered prefix, even if focus returns.
-    pub fn type_once(mut self, text: &str) -> Result<(), &'static str> {
+    pub fn type_once(self, text: &str) -> Delivery {
+        self.send(Some(text))
+    }
+
+    pub fn submit(self, target: &Target) -> Result<(), &'static str> {
+        if target.terminal && target.location() == Location::Here {
+            match self.send(None) {
+                Delivery::Sent => return Ok(()),
+                Delivery::Held => (),
+                Delivery::Uncertain(_) => {
+                    return Err(
+                        "Enter could not be confirmed. Check the prompt before submitting again.",
+                    );
+                }
+            }
+        }
+        Err(
+            "Enter skipped because focus changed. Check the original prompt before submitting manually.",
+        )
+    }
+
+    fn send(mut self, text: Option<&str>) -> Delivery {
+        use Delivery::*;
         use std::time::{Duration, Instant};
         const CHANGED: &str = "Focus changed during typing. Check both windows for partial text.";
         const FAILED: &str =
             "Delivery could not be confirmed. Inspect the destination before copying.";
         if !self.unchanged() {
-            return Err(CHANGED);
+            return Held;
         }
-        let mut child = Command::new("wtype")
-            .arg("-")
-            .stdin(Stdio::piped())
-            .stdout(Stdio::null())
-            .stderr(Stdio::null())
-            .spawn()
-            .map_err(|e| {
+        let helper = std::env::current_exe().map(|path| path.with_file_name("hyprdikta-type"));
+        let child = helper.and_then(|path| {
+            Command::new(path)
+                .arg(if text.is_some() { "-" } else { "--enter" })
+                .stdin(Stdio::piped())
+                .stdout(Stdio::piped())
+                .stderr(Stdio::null())
+                .spawn()
+        });
+        let mut child = match child {
+            Ok(child) => child,
+            Err(e) => {
                 diagnostic!("event=type_failed reason=spawn kind={:?}", e.kind());
-                FAILED
-            })?;
+                return Uncertain(FAILED);
+            }
+        };
         let mut input = child.stdin.take().unwrap();
-        let deadline = Instant::now() + Duration::from_secs(8);
+        let mut receipt = child.stdout.take().unwrap();
+        // Only used after the child has exited. EOF before its mandatory
+        // first-key marker proves focus interrupted setup, so no replay risk.
+        let mut interrupted = || {
+            if matches!(receipt.read(&mut [0]), Ok(0)) {
+                Held
+            } else {
+                Uncertain(CHANGED)
+            }
+        };
+        // Allow for pacing a long queued draft while retaining a deadline.
+        let budget = match text {
+            Some(s) => Duration::from_secs(8) + Duration::from_millis(2 * s.chars().count() as u64),
+            None => Duration::from_secs(2),
+        };
+        let deadline = Instant::now() + budget;
         std::thread::scope(|scope| {
-            // Keep the timeout and focus checks active even for large inputs.
-            let writer = scope.spawn(move || input.write_all(text.as_bytes()));
+            let writer = scope.spawn(move || input.write_all(text.unwrap_or_default().as_bytes()));
             let reason = loop {
                 if !self.unchanged() {
                     break CHANGED;
@@ -233,13 +249,13 @@ impl FocusGuard {
                 match child.try_wait() {
                     Ok(Some(status)) => {
                         if !self.unchanged() {
-                            return Err(CHANGED);
+                            return interrupted();
                         }
                         return if status.success() && matches!(writer.join(), Ok(Ok(()))) {
-                            Ok(())
+                            Sent
                         } else {
                             diagnostic!("event=type_failed reason=exit_or_pipe status={status}");
-                            Err(FAILED)
+                            Uncertain(FAILED)
                         };
                     }
                     Ok(None) if Instant::now() < deadline => {
@@ -249,33 +265,15 @@ impl FocusGuard {
                 }
             };
             let _ = child.kill();
-            let _ = child.wait();
-            let cause = if reason == CHANGED {
-                "focus"
+            let reaped = child.wait().is_ok();
+            if reason == CHANGED && reaped {
+                diagnostic!("event=type_interrupted reason=focus");
+                interrupted()
             } else {
-                "timeout_or_wait"
-            };
-            diagnostic!("event=type_interrupted reason={cause}");
-            Err(reason)
+                diagnostic!("event=type_interrupted reason=timeout_or_wait");
+                Uncertain(FAILED)
+            }
         })
-    }
-
-    pub fn submit(mut self, target: &Target) -> Result<(), &'static str> {
-        if !target.terminal || target.location() != Location::Here || !self.unchanged() {
-            return Err(
-                "Enter skipped because focus changed. Check the original prompt before submitting manually.",
-            );
-        }
-        Command::new("timeout")
-            .args(["-k", "1", "2", "wtype", "-k", "Return"])
-            .stdin(Stdio::null())
-            .stdout(Stdio::null())
-            .stderr(Stdio::null())
-            .status()
-            .ok()
-            .filter(|s| s.success())
-            .map(|_| ())
-            .ok_or("Enter could not be confirmed. Check the prompt before submitting again.")
     }
 }
 
@@ -307,7 +305,11 @@ mod tests {
         listener.set_nonblocking(true).unwrap();
         let mut guard = FocusGuard(listener);
         assert!(guard.unchanged());
-        events.write_all(b"windowtitle>>123\n").unwrap();
+        events
+            .write_all(
+                b"windowtitle>>123\nactivelayout>>hl-virtual-keyboard-hyprdikta-type,error\n",
+            )
+            .unwrap();
         assert!(guard.unchanged());
         events
             .write_all(b"activewindowv2>>456\nactivewindowv2>>123\n")

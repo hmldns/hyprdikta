@@ -8,6 +8,7 @@ macro_rules! diagnostic {
 }
 
 mod audio;
+mod focus;
 mod session;
 mod target;
 
@@ -124,12 +125,17 @@ impl State {
             diagnostic!(
                 "event=type_end session={} ok={} elapsed_ms={}",
                 s.id,
-                result.is_ok(),
+                result == target::Delivery::Sent,
                 start.elapsed().as_millis()
             );
             match result {
-                Ok(()) => s.delivered(),
-                Err(reason) => {
+                target::Delivery::Sent => s.delivered(),
+                target::Delivery::Held => {
+                    // No helper started. Live may retry after a fresh identity check.
+                    diagnostic!("event=held session={} reason=preflight", s.id);
+                    self.location.update(s.id, target.location());
+                }
+                target::Delivery::Uncertain(reason) => {
                     s.uncertain = true;
                     s.fail(reason);
                     self.location.update(self.session.id, target.location());

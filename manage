@@ -70,7 +70,6 @@ def build():
         "pw-record",
         "hyprctl",
         "timeout",
-        "wtype",
         "qs",
     ):
         if not shutil.which(exe):
@@ -93,6 +92,7 @@ def install():
         dest.mkdir()
         run("scripts/prepare-ui", dest / "ui")
         shutil.copy2("target/release/hyprdikta", dest / "engine")
+        shutil.copy2("target/release/hyprdikta-type", dest / "hyprdikta-type")
         shutil.copy2("LICENSE", dest)
         shutil.copy2("spikes/tinyasr/upstream/LICENSE", dest / "TinyASR.LICENSE")
         (dest / "models").mkdir()

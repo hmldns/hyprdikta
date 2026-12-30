@@ -4,6 +4,7 @@
 import argparse
 import json
 import os
+import shutil
 import socket
 import subprocess
 import tempfile
@@ -33,7 +34,14 @@ with tempfile.TemporaryDirectory(prefix="hd-test.", dir="/tmp") as work:
             echo '{"address":"0x2"}'
         else cat "$HOME/window"; fi """,
     )
-    executable("wtype", """cat >>"$HOME/typed" """)
+    executable("hyprdikta-type", """
+        if [ -e "$HOME/delay" ]; then
+            touch "$HOME/starting"
+            exec sleep 8
+        fi
+        printf 1
+        cat >>"$HOME/typed"
+    """)
     (tmp / "window").write_text(
         json.dumps(
             {
@@ -62,10 +70,11 @@ with tempfile.TemporaryDirectory(prefix="hd-test.", dir="/tmp") as work:
         HYPRDIKTA_FIXTURE=str(root / "spikes/tinyasr/assets/jfk.wav"),
     )
     t = time.monotonic()
+    shutil.copy2(root / "target/release/hyprdikta", tmp / "engine")
     log = tmp / "engine.log"
     with log.open("wb") as diagnostics:
         proc = subprocess.Popen(
-            [root / "target/release/hyprdikta", root / "spikes/tinyasr/assets"],
+            [tmp / "engine", root / "spikes/tinyasr/assets"],
             env=env, stderr=diagnostics,
         )
     try:
@@ -202,6 +211,23 @@ with tempfile.TemporaryDirectory(prefix="hd-test.", dir="/tmp") as work:
         print("stop to final ms", round((time.monotonic() - t) * 1000), flush=True)
         expected = session["pending"]
         assert not (tmp / "typed").exists()
+        # Interrupt keyboard setup before the first possible key. A second
+        # deliberate Insert must be possible without losing or duplicating text.
+        (tmp / "delay").touch()
+        monitor.settimeout(2)
+        send("insert")
+        guard, _ = monitor.accept()
+        for _ in range(200):
+            if (tmp / "starting").exists():
+                break
+            time.sleep(0.005)
+        assert (tmp / "starting").exists()
+        guard.sendall(b"activewindowv2>>2\nactivewindowv2>>1\n")
+        receive()
+        guard.close()
+        (tmp / "delay").unlink()
+        assert session["phase"] == "review" and not session["uncertain"]
+        assert session["pending"] == expected and not (tmp / "typed").exists()
         send("insert")
         send("insert")
         until(lambda: session["phase"] == "sent")
@@ -217,7 +243,7 @@ with tempfile.TemporaryDirectory(prefix="hd-test.", dir="/tmp") as work:
         assert session["phase"] == "idle" and not session["pending"]
         # Inject a partial write followed by a failure. No future request may replay it.
         previous = (tmp / "typed").read_text()
-        executable("wtype", 'head -c 1 >>"$HOME/typed"\nexit 1')
+        executable("hyprdikta-type", 'printf 1; head -c 1 >>"$HOME/typed"\nexit 1')
         send("start")
         until(lambda: session["pending"])
         send("stop")
@@ -264,9 +290,9 @@ with tempfile.TemporaryDirectory(prefix="hd-test.", dir="/tmp") as work:
         monitor.close()
     events = log.read_text()
     for marker in ("event=recording", "event=commit", "repeated=false", "to=Away", "to=Here",
-                   "event=type_failed", "uncertain=true", "event=error", "Capture stopped unexpectedly"):
+                   "event=focus_guard reason=window", "event=held", "event=type_failed", "uncertain=true", "event=error", "Capture stopped unexpectedly"):
         assert marker in events, marker
-    assert events.count("event=type_start ") == events.count("event=type_end ") == 2
+    assert events.count("event=type_start ") == events.count("event=type_end ") == 3
     for private in ("private-window-id", "private-title-marker", "Americans", "fellow", expected, work):
         assert private not in events, "sensitive data in service log"
     print("Journal diagnostics and transcript and window privacy checks passed.")
