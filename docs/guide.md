@@ -68,7 +68,11 @@ If typing may have started, check the prompt for partial text. Use **Reveal** an
 
 ## Read the toolbar
 
-The crosshair stays in the toolbar. Green means the destination is focused. The warning color means you can tap to return. A dim crosshair means no destination is available. During capture, the clock above Stop measures elapsed recording time including pauses. The small waveform below it shows recent microphone volume. Green means Live insertion is armed and focused. The warning color means insertion is on hold. Silence leaves a dotted line. Scroll up to read earlier words and return to the bottom to follow new speech.
+The crosshair stays in the toolbar. Green means the destination is focused. The warning color means you can tap to return. A dim crosshair means no destination is available.
+
+**Tap the clock or waveform to pause.** The microphone closes, the timer freezes and a pause symbol replaces the waveform. Tap again to resume the same dictation with the system default microphone. Stop also works while paused. Your destination and History entry stay the same.
+
+The clock counts active recording time, including silence. The waveform shows recent microphone volume. Green means Live insertion is armed and focused. The warning color means insertion is on hold. Silence leaves a dotted line. Scroll up to read earlier words and return to the bottom to follow new speech.
 
 After two seconds without interaction, the compact toolbar fades over 1.1 seconds to 70% transparency, even during recording. Touch or move the pointer over it to restore it. The preview and microphone marker remain visible. Settings lets you turn off **Fade toolbar when idle**, adjust transparency from 0 to 90% and choose a delay from 1 to 30 seconds.
 

@@ -66,7 +66,7 @@ sed -i 's/mouseEnabled: false/mouseEnabled: true/' "$panel/shell.qml"
 # Test coordinates stay in the disposable shell. No transcript enters IPC metrics.
 sed -i '/target: "dictation"/a\        function scrollHistory(): void { historyPane.scrollToEnd() }' "$panel/shell.qml"
 sed -i 's/return JSON.stringify({phase:/return JSON.stringify(Object.assign(historyPane.testMetrics(),{phase:/;s/bodySize:look.body})/bodySize:look.body}))/' "$panel/shell.qml"
-sed -i '/^                moreX:/i\                recordX:recordKey.mapToItem(null,22,22).x, recordY:recordKey.mapToItem(null,22,22).y, historyX:historyKey.mapToItem(null,22,22).x, historyY:historyKey.mapToItem(null,22,22).y, settingsVisible:settingsKey.visible, settingsX:settingsKey.mapToItem(null,32,22).x, settingsY:settingsKey.mapToItem(null,32,22).y,' "$panel/shell.qml"
+sed -i '/^                moreX:/i\                timerX:clockLabel.mapToItem(null,22,8).x, timerY:clockLabel.mapToItem(null,22,8).y, meterX:wave.mapToItem(null,22,4).x, meterY:wave.mapToItem(null,22,4).y, recordX:recordKey.mapToItem(null,22,22).x, recordY:recordKey.mapToItem(null,22,22).y, historyX:historyKey.mapToItem(null,22,22).x, historyY:historyKey.mapToItem(null,22,22).y, settingsVisible:settingsKey.visible, settingsX:settingsKey.mapToItem(null,32,22).x, settingsY:settingsKey.mapToItem(null,32,22).y,' "$panel/shell.qml"
 sed -i '/^    id: root$/r tests/history-metrics.qml' "$panel/HistoryPane.qml"
 sed -i '/^            id: row$/a\            function point(action) {return ({first:words,copy:copyButton,reuse:insertButton,remove:deleteButton})[action].mapToItem(null,20,12)}' "$panel/HistoryPane.qml"
 qs -p "$panel" >"$work/app.log" 2>&1 &
@@ -150,6 +150,14 @@ tap_control() {
     read -r dx dy < <(ipc metrics | jq -r "[(.${1}X|round),(.${1}Y|round)]|@tsv")
     touch_at at "$((x+dx))" "$((y+dy))"
 }
+tap_control timer
+wait_for '.phase=="paused" and .canStop and .timer and (.waveform|not) and .signalPeak==0'
+pausedAt=$(ipc metrics | jq .seconds)
+sleep 1.2
+wait_for ".phase==\"paused\" and .seconds==$pausedAt and .barHeight==$recordHeight"
+tap_control meter
+wait_for ".phase==\"recording\" and .waveform and .seconds>=$pausedAt and .barHeight==$recordHeight"
+echo "Timer pause and waveform resume preserved time and toolbar height."
 tap_control submit
 sleep .25
 [[ $(ipc status) == recording && ! -s $work/typed ]]
@@ -380,6 +388,10 @@ sleep .35
 tap_control record
 wait_for '.phase=="recording" and (.historyOpen|not) and .seconds>=1'
 sleep .3
+tap_control meter
+wait_for '.phase=="paused" and .canStop and .timer'
+tap_control timer
+wait_for '.phase=="recording" and .waveform'
 tap_control history
 wait_for '.phase=="recording" and .historyOpen and .historyList and (.expanded|not) and (.historyReady|not)'
 sleep .3
