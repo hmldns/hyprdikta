@@ -9,7 +9,6 @@ from pathlib import Path
 assert os.environ["XDG_RUNTIME_DIR"].startswith("/tmp/hd-test.")
 assert os.environ["WAYLAND_DISPLAY"].startswith(os.environ["XDG_RUNTIME_DIR"] + "/")
 root = Path(os.environ["HOME"])
-(root / "mic.pid").write_text(str(os.getpid()))
 if (root / "fail").exists():
     raise SystemExit(1)
 with wave.open(os.environ["HYPRDIKTA_FIXTURE"]) as sample:

@@ -124,55 +124,6 @@ fn capture(models: &Models, req: &Request) -> Result<(), &'static str> {
         },
     )
     .map_err(|_| "Unsupported language for this model.")?;
-    let mut has_prefix = false;
-    let mut handle = |event| {
-        let update = match event {
-            Event::Commit(w) => {
-                let delta = words(has_prefix, w.into_iter());
-                has_prefix |= !delta.is_empty();
-                Recognition::Commit(delta)
-            }
-            Event::Partial { open, tail } => {
-                Recognition::Partial(words(has_prefix, open.into_iter().chain(tail)))
-            }
-            Event::Replace(w) => Recognition::Replace(words(false, w.into_iter())),
-            Event::Eou { .. } => return Ok(()),
-        };
-        req.events.send(update).map_err(|_| MIC)
-    };
-    // Each resume opens a fresh PipeWire stream. Keep the same TinyASR
-    // session and word prefix until Stop so a pause cannot repeat a segment.
-    loop {
-        record(req, |block| {
-            for event in session.push(block) {
-                handle(event)?;
-            }
-            Ok(())
-        })?;
-        if !req.control.paused() {
-            break;
-        }
-        if let Some(meter) = &req.meter {
-            meter.take();
-        }
-        req.events.send(Recognition::Paused).map_err(|_| MIC)?;
-        if !req.control.wait_for_resume() {
-            break;
-        }
-    }
-    if !req.control.cancelled() {
-        for event in session.finish() {
-            handle(event)?;
-        }
-    }
-    Ok(())
-}
-
-fn record(
-    req: &Request,
-    mut push: impl FnMut(&[f32]) -> Result<(), &'static str>,
-) -> Result<(), &'static str> {
-    let start = Instant::now();
     let mut mic = Microphone(
         Command::new("pw-record")
             .args([
@@ -194,6 +145,22 @@ fn record(
             .map_err(|_| MIC)?,
     );
     let mut pipe = mic.0.stdout.take().unwrap();
+    let mut has_prefix = false;
+    let mut handle = |event| {
+        let update = match event {
+            Event::Commit(w) => {
+                let delta = words(has_prefix, w.into_iter());
+                has_prefix |= !delta.is_empty();
+                Recognition::Commit(delta)
+            }
+            Event::Partial { open, tail } => {
+                Recognition::Partial(words(has_prefix, open.into_iter().chain(tail)))
+            }
+            Event::Replace(w) => Recognition::Replace(words(false, w.into_iter())),
+            Event::Eou { .. } => return Ok(()),
+        };
+        req.events.send(update).map_err(|_| MIC)
+    };
     let mut stopping = None;
     let mut last_data = start;
     let mut started = false;
@@ -256,7 +223,12 @@ fn record(
         if let Some(meter) = &req.meter {
             meter.observe(block);
         }
-        push(block)?;
+        for e in session.push(block) {
+            handle(e)?
+        }
+    }
+    for e in session.finish() {
+        handle(e)?
     }
     Ok(())
 }

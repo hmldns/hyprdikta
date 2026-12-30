@@ -35,14 +35,6 @@ ShellRoot {
     readonly property string location: snapshot?.location ?? "unavailable"
     readonly property bool ready: socket.connected && snapshot !== null
     readonly property bool recording: phase === "recording"
-    readonly property bool paused: phase === "paused"
-    function inRun(value) {
-        return ["recording","pausing","paused","resuming"].includes(value)
-    }
-    function togglePause() {
-        if (recording) send("pause")
-        else if (paused) send("resume")
-    }
     readonly property bool hasWords: !!(session.sent.trim() || session.pending.trim() || session.partial.trim())
     // Remember the actual recording layout. Submission disarms delivery before
     // the result arrives, and preferences may have changed in the meantime.
@@ -64,9 +56,6 @@ ShellRoot {
         if (phase === "waiting") return "Waiting for terminal"
         if (phase === "review") return "Ready to review"
         if (phase === "starting") return "Starting microphone…"
-        if (phase === "pausing") return "Pausing…"
-        if (paused) return "Paused"
-        if (phase === "resuming") return "Resuming…"
         if (phase === "finishing") return "Finishing…"
         if (phase === "submitting") return "Sending Enter…"
         if (recording && session.insertion === "on-stop") return "Recording · Insert on Stop"
@@ -76,7 +65,6 @@ ShellRoot {
 
     // Measure from the first audio block. The refresh interval never counts as elapsed time.
     property double captureStart: 0
-    property double activeMs: 0
     property int elapsed: 0
     property var levels: []
     Timer {
@@ -101,17 +89,8 @@ ShellRoot {
     onLocationChanged: wakeToolbar()
     onRecordingChanged: {
         if (recording) {
-            if (recordedLayout?.id!==session.id) {
-                recordedLayout={id:session.id, armed:session.armed}
-                activeMs=0
-                elapsed=0
-            }
-            captureStart=Date.now()-activeMs
-            levels=[]
-        } else if (phase==="pausing") {
-            activeMs=Math.max(0,Date.now()-captureStart)
-            elapsed=Math.floor(activeMs/1000)
-            levels=[]
+            recordedLayout={id:session.id, armed:session.armed}
+            captureStart=Date.now(); elapsed=0; levels=[]
         }
         wakeToolbar()
     }
@@ -176,14 +155,13 @@ ShellRoot {
     function activate() {
         if (settingsWindow.visible) return
         if (!ready) { shown=true; problem="Service unavailable. Check hyprdikta status."; return }
-        if (inRun(phase)) send("stop")
+        if (recording) send("stop")
         else if (idle && prefs.immediate) start()
         else shown=true
     }
-    function resetError() {
-        if (!ready || phase!=="error") return
-        // Cancel clears the failed session without closing the panel or
-        // starting another recording. Preserve the user's More/Less choice.
+    function cancelInPlace() {
+        if (!ready || !(recording || phase==="error")) return
+        // Return to Record without hiding the widget or changing More/Less.
         revealed=false
         copied=false
         problem=""
@@ -226,7 +204,12 @@ ShellRoot {
                     panel.outgoing=null
                     clearView()
                 } else send("cancel")
-            } else if (!idle) {
+            } else if (phase==="idle") {
+                // Cancel in place swaps the timer and Stop controls for Record.
+                // Lay out the shorter rail before the next frame.
+                if (shown) controls.forceLayout()
+                if (historyOpen) historyPane.recordingFinished()
+            } else {
                 if (phase==="error") historyOpen=false
                 shown=true
             }
@@ -299,7 +282,7 @@ ShellRoot {
                 location:app.location, marker:marker.bounds, sent:app.session.sent.length,
                 canReset:resetKey.visible && resetKey.enabled, resetX:resetKey.mapToItem(null,resetKey.width/2,22).x, resetY:resetKey.mapToItem(null,resetKey.width/2,22).y,
                 canRecord:recordKey.visible && recordKey.enabled, canStop:stopKey.visible && stopKey.enabled, submitVisible:submitKey.visible,
-                waveform:wave.visible && app.recording, waveformInk:String(wave.ink),
+                waveform:wave.visible, waveformInk:String(wave.ink),
                 signalPeak:wave.visible ? Math.max(0,...app.levels) : 0,
                 toolbarOpacity:bar.opacity, fadeIdle:app.prefs.fadeIdle, fadeDelay:app.prefs.fadeDelay,
                 transparency:app.prefs.transparency, canSubmit:submitKey.enabled, submitX:submitKey.mapToItem(null,22,22).x, submitY:submitKey.mapToItem(null,22,22).y,
@@ -431,7 +414,7 @@ ShellRoot {
         readonly property string layoutPhase: view.phase
         onLayoutPhaseChanged: Qt.callLater(() => controls.forceLayout())
         readonly property bool atRest: layoutPhase==="idle" || layoutPhase==="sent"
-        readonly property bool capturing: app.inRun(view.phase)
+        readonly property bool capturing: view.phase==="recording"
         readonly property bool failed: view.phase==="error"
         readonly property bool stopped: failed && app.recordedLayout?.id===view.id
         readonly property bool reviewing: view.phase==="review" || failed
@@ -530,18 +513,18 @@ ShellRoot {
                     width: actions.width
                     spacing: Math.ceil(look.gap / 3)
                     Column {
-                        id: timerArea
                         visible: panel.capturing || panel.stopped
                         width: panel.hit
                         spacing: controls.spacing
                         bottomPadding: Math.max(0,44-clockLabel.height-wave.height-spacing
                             -(app.prefs.speechIndicator ? ticker.height+spacing : 0))
-                        Accessible.role: Accessible.Button
-                        Accessible.name: app.paused ? "Resume dictation" : "Pause dictation"
-                        Accessible.onPressAction: app.togglePause()
+                        enabled: app.recording
+                        Accessible.role: app.recording ? Accessible.Button : Accessible.StaticText
+                        Accessible.name: app.recording ? "Cancel recording" : clockLabel.Accessible.name
+                        Accessible.onPressAction: if (app.recording) app.cancelInPlace()
                         TapHandler {
-                            enabled: app.recording || app.paused
-                            onTapped: app.togglePause()
+                            enabled: app.recording
+                            onTapped: app.cancelInPlace()
                         }
                         Label {
                             id: clockLabel
@@ -553,8 +536,7 @@ ShellRoot {
                             minimumPixelSize: 8
                             wrapMode: Text.NoWrap
                             opacity: panel.stopped ? 0.65 : 1
-                            color: app.paused ? look.warn : look.fg
-                            Accessible.name: (panel.stopped ? "Stopped at " : app.paused ? "Paused at " : "Recording time ")+text
+                            Accessible.name: (panel.stopped ? "Stopped at " : "Recording time ")+text
                         }
                         Item {
                             id: wave
@@ -564,18 +546,9 @@ ShellRoot {
                             readonly property int count: 11
                             readonly property color ink: app.held ? look.warn : look.success
                             Accessible.role: Accessible.Indicator
-                            Accessible.name: app.paused ? "Microphone paused" : app.held ? "Microphone · insert held" : "Microphone · live"
-                            Row {
-                                anchors.centerIn: parent
-                                visible: app.paused
-                                spacing: 3
-                                Repeater {
-                                    model: 2
-                                    Rectangle { width: 3; height: wave.height; color: look.warn }
-                                }
-                            }
+                            Accessible.name: app.held ? "Microphone · insert held" : "Microphone · live"
                             Repeater {
-                                model: app.paused ? 0 : wave.count
+                                model: wave.count
                                 Rectangle {
                                     required property int index
                                     readonly property real level: app.levels[index+app.levels.length-wave.count] ?? 0
@@ -610,7 +583,7 @@ ShellRoot {
                             clip: true
                             Label {
                                 id: line
-                                text: app.paused && panel.signalState==="listening" ? "" : panel.recent
+                                text: panel.recent
                                 font.bold: panel.signalState==="sent"
                                 color: panel.signalState==="sent" ? look.success
                                     : panel.signalState==="listening" ? look.fg : look.warn
@@ -642,7 +615,7 @@ ShellRoot {
                     Key {
                         id: stopKey
                         visible: panel.capturing || panel.stopped
-                        enabled: app.inRun(app.phase)
+                        enabled: app.recording
                         symbol: "stop"
                         label: panel.view.armed ? "Stop & insert" : "Stop"
                         primary:true
@@ -651,7 +624,7 @@ ShellRoot {
                     Key {
                         id: submitKey
                         visible: panel.capturing ? panel.view.armed : panel.stopped && app.recordedLayout.armed
-                        enabled: visible && (app.recording || app.paused) && app.hasWords && !settingsWindow.visible && app.terminalFocused
+                        enabled: visible && app.recording && app.hasWords && !settingsWindow.visible && app.terminalFocused
                         symbol: "submit"
                         label: app.recording && !app.hasWords && !app.expanded ? "Waiting for speech" : "Stop & Enter"
                         onClicked: if (enabled) app.send("stop-enter")
@@ -818,10 +791,10 @@ ShellRoot {
                         text: panel.hasDraft ? "Discard & reset" : "Reset"
                         primary: !panel.hasDraft
                         Accessible.name: text
-                        onClicked: app.resetError()
+                        onClicked: app.cancelInPlace()
                     }
                     Label {
-                        visible: app.expanded && app.recording && !panel.view.partial && !panel.view.pending && app.showWords
+                        visible: app.expanded && panel.capturing && !panel.view.partial && !panel.view.pending && app.showWords
                         text: panel.view.sent ? "Sent · Listening…" : "Listening…"
                         color: look.accent
                     }

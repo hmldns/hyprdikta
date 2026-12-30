@@ -1,6 +1,7 @@
 //! A provider can change its preview freely. Only a new, finalized suffix can leave here.
 use serde::{Deserialize, Serialize};
-use std::sync::{Arc, Condvar, Mutex};
+use std::sync::Arc;
+use std::sync::atomic::{AtomicU8, Ordering};
 
 #[derive(Default, Debug, Clone, Copy, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
@@ -89,9 +90,6 @@ pub enum Phase {
     Idle,
     Starting,
     Recording,
-    Pausing,
-    Paused,
-    Resuming,
     Finishing,
     Submitting,
     Waiting,
@@ -102,7 +100,6 @@ pub enum Phase {
 #[derive(Debug)]
 pub enum Recognition {
     Started,
-    Paused,
     Partial(String),
     Commit(String),
     Replace(String),
@@ -110,56 +107,20 @@ pub enum Recognition {
     Failed(&'static str),
 }
 
-#[derive(Clone, Copy, Default, PartialEq, Eq)]
-enum Capture {
-    #[default]
-    Running,
-    Paused,
-    Finishing,
-    Cancelled,
-}
-
-// The worker can wait without holding a microphone or polling while paused.
 #[derive(Clone, Default)]
-pub struct Control(Arc<Gate>);
-
-#[derive(Default)]
-struct Gate {
-    state: Mutex<Capture>,
-    ready: Condvar,
-}
-
+pub struct Control(Arc<AtomicU8>);
 impl Control {
-    fn set(&self, next: Capture) {
-        let mut state = self.0.state.lock().unwrap();
-        if *state != Capture::Cancelled
-            && (*state != Capture::Finishing || next == Capture::Cancelled)
-        {
-            *state = next;
-            self.0.ready.notify_one();
-        }
-    }
     pub fn finish(&self) {
-        self.set(Capture::Finishing);
+        self.0.fetch_max(1, Ordering::Release);
     }
     pub fn cancel(&self) {
-        self.set(Capture::Cancelled);
+        self.0.store(2, Ordering::Release);
     }
     pub fn stopping(&self) -> bool {
-        *self.0.state.lock().unwrap() != Capture::Running
+        self.0.load(Ordering::Acquire) > 0
     }
     pub fn cancelled(&self) -> bool {
-        *self.0.state.lock().unwrap() == Capture::Cancelled
-    }
-    pub fn paused(&self) -> bool {
-        *self.0.state.lock().unwrap() == Capture::Paused
-    }
-    pub fn wait_for_resume(&self) -> bool {
-        let Gate { state, ready } = &*self.0;
-        let state = ready
-            .wait_while(state.lock().unwrap(), |s| *s == Capture::Paused)
-            .unwrap();
-        *state == Capture::Running
+        self.0.load(Ordering::Acquire) == 2
     }
 }
 
@@ -215,25 +176,8 @@ impl Session {
     pub fn capturing(&self) -> bool {
         matches!(
             self.phase,
-            Phase::Starting
-                | Phase::Recording
-                | Phase::Pausing
-                | Phase::Paused
-                | Phase::Resuming
-                | Phase::Finishing
+            Phase::Starting | Phase::Recording | Phase::Finishing
         )
-    }
-    pub fn pause(&mut self) {
-        if self.phase == Phase::Recording {
-            self.phase = Phase::Pausing;
-            self.control.set(Capture::Paused);
-        }
-    }
-    pub fn resume(&mut self) {
-        if self.phase == Phase::Paused {
-            self.phase = Phase::Resuming;
-            self.control.set(Capture::Running);
-        }
     }
     pub fn stop(&mut self, insert: bool) {
         if self.capturing() {
@@ -259,12 +203,11 @@ impl Session {
             return;
         }
         match event {
-            Recognition::Started if matches!(self.phase, Phase::Starting | Phase::Resuming) => {
+            Recognition::Started if self.phase == Phase::Starting => {
                 diagnostic!("event=recording session={}", self.id);
                 self.phase = Phase::Recording
             }
-            Recognition::Paused if self.phase == Phase::Pausing => self.phase = Phase::Paused,
-            Recognition::Started | Recognition::Paused => (),
+            Recognition::Started => (),
             Recognition::Partial(text) => self.partial = text,
             Recognition::Commit(delta) => {
                 diagnostic!(
@@ -329,7 +272,6 @@ impl Session {
     }
     pub fn ready_to_send(&self) -> bool {
         self.armed
-            && !matches!(self.phase, Phase::Pausing | Phase::Paused | Phase::Resuming)
             && (self.insertion == Insertion::Live || self.phase == Phase::Waiting)
             && !self.pending.is_empty()
             && !self.uncertain
@@ -340,33 +282,6 @@ impl Session {
 mod tests {
     use super::*;
     use Recognition::*;
-    #[test]
-    fn pause_retains_words_and_stop_wins_over_late_events() {
-        let mut s = Session::new(1, Insertion::Live);
-        s.event(Started);
-        s.pause();
-        s.event(Commit("first".into()));
-        s.event(Partial(" part".into()));
-        s.event(Paused);
-        assert_eq!(s.phase, Phase::Paused);
-        assert!(!s.ready_to_send());
-        s.resume();
-        s.event(Started);
-        assert!(s.ready_to_send());
-        assert_eq!(s.partial, " part");
-        s.delivered();
-        s.pause();
-        s.stop(true);
-        s.event(Paused);
-        s.resume();
-        assert_eq!(s.phase, Phase::Finishing);
-        assert!(!s.control.wait_for_resume());
-        s.event(Commit(" second".into()));
-        s.event(Finished);
-        assert_eq!(s.sent, "first");
-        assert_eq!(s.pending, " second");
-        assert_eq!(s.phase, Phase::Waiting);
-    }
     #[test]
     fn repeated_runs_are_counted_in_characters() {
         assert!(!repeated("abcabcabcabcabcabc"));

@@ -70,7 +70,7 @@ If typing may have started, check the prompt for partial text. Use **Reveal** an
 
 The crosshair stays in the toolbar. Green means the destination is focused. The warning color means you can tap to return. A dim crosshair means no destination is available.
 
-**Tap the clock or waveform to pause.** The microphone closes, the timer freezes and a pause symbol replaces the waveform. Tap again to resume the same dictation with the system default microphone. Stop also works while paused. Your destination and History entry stay the same.
+**Tap the running timer or waveform to cancel.** The microphone button returns and the widget stays open. Tap the microphone for a fresh recording. Cancelling leaves already inserted text in place and sends no further words or Enter. If History is enabled, you can recover recognized text there.
 
 The clock counts active recording time, including silence. The waveform shows recent microphone volume. Green means Live insertion is armed and focused. The warning color means insertion is on hold. Silence leaves a dotted line. Scroll up to read earlier words and return to the bottom to follow new speech.
 

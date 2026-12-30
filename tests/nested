@@ -151,13 +151,11 @@ tap_control() {
     touch_at at "$((x+dx))" "$((y+dy))"
 }
 tap_control timer
-wait_for '.phase=="paused" and .canStop and .timer and (.waveform|not) and .signalPeak==0'
-pausedAt=$(ipc metrics | jq .seconds)
-sleep 1.2
-wait_for ".phase==\"paused\" and .seconds==$pausedAt and .barHeight==$recordHeight"
-tap_control meter
-wait_for ".phase==\"recording\" and .waveform and .seconds>=$pausedAt and .barHeight==$recordHeight"
-echo "Timer pause and waveform resume preserved time and toolbar height."
+wait_for '.phase=="idle" and .shown and .canRecord and (.timer|not) and (.waveform|not) and .marker==""'
+[[ ! -s $work/typed ]]
+tap_control record
+wait_for '.phase=="recording" and .canStop and .submitVisible and (.canSubmit|not)'
+echo "Timer cancelled in place and returned to the microphone."
 tap_control submit
 sleep .25
 [[ $(ipc status) == recording && ! -s $work/typed ]]
@@ -181,6 +179,14 @@ stop_and_enter() {
     read -r dx dy < <(ipc metrics | jq -r '[(.submitX|round),(.submitY|round)]|@tsv')
     touch_at at "$((x+dx))" "$((y+dy))"
 }
+# A cancelled draft should be newest in History. Run before seeding the list.
+tap_control record
+wait_for '.phase=="recording" and .partial>0 and .sent==0'
+tap_control meter
+wait_for '.phase=="idle" and .shown and .canRecord and (.timer|not) and .queued==0 and .partial==0'
+sleep .25
+[[ $(wc -c < "$work/typed") == "$before" ]]
+echo "Waveform cancelled without flushing speech or sending Enter."
 stop_and_enter
 wait_for '.phase=="idle" and (.shown|not)'
 python3 - "$work/typed" "$before" <<'CHECK'
@@ -388,10 +394,6 @@ sleep .35
 tap_control record
 wait_for '.phase=="recording" and (.historyOpen|not) and .seconds>=1'
 sleep .3
-tap_control meter
-wait_for '.phase=="paused" and .canStop and .timer'
-tap_control timer
-wait_for '.phase=="recording" and .waveform'
 tap_control history
 wait_for '.phase=="recording" and .historyOpen and .historyList and (.expanded|not) and (.historyReady|not)'
 sleep .3
