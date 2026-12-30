@@ -2,24 +2,32 @@
 // A switch away and back still invalidates that operation.
 pub struct FocusGuard(pub(crate) std::os::unix::net::UnixStream, pub(crate) String);
 
-pub fn blocked(class: &str, title: &str) -> bool {
+pub fn block_reason(class: &str, title: &str) -> Option<&'static str> {
     let class = class.to_lowercase();
     let title = title.to_lowercase();
-    [
+    // A project directory, browser tab or task can start with the app name.
+    // Only the settings surface has a reserved title.
+    if title == "hyprdikta · settings" || class == "hyprdikta" {
+        return Some("Focus the window you want to dictate into, then try again.");
+    }
+    if class.contains("quickshell") {
+        return Some("Focus your text window before starting dictation from the panel.");
+    }
+    if [
         "pinentry",
         "keepass",
         "1password",
         "bitwarden",
         "polkit",
         "hyprlock",
-        "quickshell",
-        "org.quickshell",
-        "hyprdikta",
     ]
     .iter()
     .any(|name| class.contains(name))
-        || title.starts_with("hyprdikta")
         || title.contains("password")
+    {
+        return Some("Dictation is disabled for sensitive windows. Choose a different window.");
+    }
+    None
 }
 
 impl FocusGuard {
@@ -65,7 +73,7 @@ impl FocusGuard {
                                 .and_then(|data| std::str::from_utf8(data).ok())
                                 .and_then(|data| data.split_once(','))
                                 .is_some_and(|(class, title)| {
-                                    !class.is_empty() && !blocked(class, title)
+                                    !class.is_empty() && block_reason(class, title).is_none()
                                 });
                             (!safe).then_some("window")
                         }

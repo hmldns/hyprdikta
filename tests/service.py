@@ -50,7 +50,7 @@ with tempfile.TemporaryDirectory(prefix="hd-test.", dir="/tmp") as work:
                 "mapped": True,
                 "class": "editor",
                 "stableId": "private-window-id",
-                "title": "private-title-marker",
+                "title": "hyprdikta — private-title-marker",
             }
         )
     )
@@ -130,6 +130,18 @@ with tempfile.TemporaryDirectory(prefix="hd-test.", dir="/tmp") as work:
 
         receive()
         print("cold service ms", round((time.monotonic() - t) * 1000), flush=True)
+        window = json.loads((tmp / "window").read_text())
+        for title, message in [
+            ("hyprdikta · Settings", "Focus the window"),
+            ("hyprdikta Password", "sensitive windows"),
+        ]:
+            (tmp / "window").write_text(json.dumps(dict(window, title=title)))
+            send("start")
+            until(lambda: session["phase"] == "error")
+            assert message in session["error"] and state["target"] is None
+            send("cancel")
+            until(lambda: session["phase"] == "idle")
+        (tmp / "window").write_text(json.dumps(window))
         send(
             "configure",
             settings={"insertion": "on-stop", "language": "uk", "dock": "top-right", "keepOpen": True, "fadeIdle": False, "transparency": 55, "fadeDelay": 5, "speechIndicator": False},

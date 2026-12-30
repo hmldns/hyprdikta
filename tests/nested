@@ -73,7 +73,7 @@ ipc status
 scripts/hotkey attach
 hyprctl -j binds | jq -e 'any(.[]; .description=="Dictate with hyprdikta")'
 touch "$work/retitle"
-alacritty --config-file /dev/null -e bash -c 'stty raw -echo; (while [[ -e "$HOME/retitle" ]]; do printf "\\033]2;Test%s\\007" "$RANDOM"; sleep .025; done) & exec cat >> "$HOME/typed"' >"$work/term.log" 2>&1 &
+alacritty --config-file /dev/null -e bash -c 'stty raw -echo; (while [[ -e "$HOME/retitle" ]]; do printf "\\033]2;hyprdikta project %s\\007" "$RANDOM"; sleep .025; done) & exec cat >> "$HOME/typed"' >"$work/term.log" 2>&1 &
 term=$!
 sleep .6
 [[ $(hyprctl -j configerrors) == "[]" || -z $(hyprctl configerrors) ]]

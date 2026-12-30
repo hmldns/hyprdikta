@@ -52,8 +52,8 @@ fn terminal(pid: u64) -> bool {
             )
         })
 }
-fn blocked(info: &Value) -> bool {
-    crate::focus::blocked(
+fn block_reason(info: &Value) -> Option<&'static str> {
+    crate::focus::block_reason(
         info["class"].as_str().unwrap_or(""),
         info["title"].as_str().unwrap_or(""),
     )
@@ -96,8 +96,8 @@ impl Target {
     pub fn bind() -> Result<Self, &'static str> {
         let info =
             query("activewindow").ok_or("Cannot reach Hyprland. Check your desktop session.")?;
-        if blocked(&info) {
-            return Err("This window cannot receive dictation. Focus an ordinary text field.");
+        if let Some(reason) = block_reason(&info) {
+            return Err(reason);
         }
         Self::parse(&info).ok_or("Focus a window before starting dictation.")
     }
@@ -106,7 +106,7 @@ impl Target {
             return Location::Unavailable;
         };
         if self.same(&current) {
-            return if blocked(&current) {
+            return if block_reason(&current).is_some() {
                 Location::Blocked
             } else {
                 Location::Here
@@ -125,7 +125,7 @@ impl Target {
                 return Location::Unavailable;
             };
             if self.same(&active) {
-                return if blocked(&active) {
+                return if block_reason(&active).is_some() {
                     Location::Blocked
                 } else {
                     Location::Here
@@ -285,9 +285,38 @@ mod tests {
         assert!(!t.same(&a));
         a["address"] = json!("0x1;foo");
         assert!(Target::parse(&a).is_none());
-        assert!(blocked(&json!({"class":"pinentry-qt"})));
-        for title in ["hyprdikta · Settings", "HYPRDIKTA · Settings"] {
-            assert!(blocked(&json!({"class":"editor","title":title})));
+    }
+    #[test]
+    fn project_titles_are_valid_targets_but_settings_and_secrets_stay_blocked() {
+        for title in [
+            "hyprdikta",
+            "hyprdikta — Codex",
+            "hyprdikta offline",
+            "HYPRDIKTA · README",
+        ] {
+            assert_eq!(
+                block_reason(&json!({"class":"Alacritty","title":title})),
+                None
+            );
+        }
+        for class in [
+            "pinentry-qt",
+            "org.quickshell",
+            "hyprdikta",
+            "keepassxc",
+            "bitwarden",
+            "polkit",
+            "hyprlock",
+            "1password",
+        ] {
+            assert!(block_reason(&json!({"class":class})).is_some());
+        }
+        for title in [
+            "hyprdikta · Settings",
+            "HYPRDIKTA · Settings",
+            "hyprdikta Password",
+        ] {
+            assert!(block_reason(&json!({"class":"editor","title":title})).is_some());
         }
     }
     #[test]
@@ -302,7 +331,7 @@ mod tests {
             )
             .unwrap();
         assert!(guard.unchanged());
-        events.write_all(b"windowtitle>>123\nwindowtitlev2>>123,new\nactivewindow>>Alacritty,new\nactivewindowv2>>123\n").unwrap();
+        events.write_all(b"windowtitle>>123\nwindowtitlev2>>123,new\nactivewindow>>Alacritty,hyprdikta project\nactivewindowv2>>123\n").unwrap();
         assert!(guard.unchanged());
         for event in [
             "activewindow>>Alacritty,Password\nactivewindowv2>>123\n",
