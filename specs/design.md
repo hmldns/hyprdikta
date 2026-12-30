@@ -1,4 +1,4 @@
-# HyprDikta design specification
+# hyprdikta design specification
 
 Applies to the first widget and its Settings window ([D7, D10, D17, D23–D26](requirements.md)). Use the current Omarchy popup and form controls as the visual reference. The [loop spike](../spikes/loop/README.md) demonstrates interaction. Its fixed colors, radii and dimensions do not define the production design.
 
@@ -41,7 +41,7 @@ Use `Style.space(n)` for design sizes and named tokens directly for spacing. Her
 | Waiting and error | `Color.warning`, `Color.urgent` | `#c5cc91`, `#d88d91` |
 | Idle, hover, selected, pressed | Native button states and Style fill tokens | Fill alpha 0.04, 0.08, 0.18, 0.22 where applicable. Preserve native priority and borders. |
 
-The installed popup background is opaque. For the requested translucent widget, cap only the background alpha at 0.95. Honor a lower theme alpha. Keep text, controls and borders fully legible. Settings uses the original popup background. These opacity and touch choices are HyprDikta defaults.
+The installed popup background is opaque. For the requested translucent widget, cap only the background alpha at 0.95. Honor a lower theme alpha. Keep text, controls and borders fully legible. Settings uses the original popup background. These opacity and touch choices are hyprdikta defaults.
 
 ## 3. Layout and interaction
 

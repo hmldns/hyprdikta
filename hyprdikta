@@ -19,5 +19,5 @@ for attempt in {1..50}; do
     fi
     sleep .1
 done
-echo 'HyprDikta unavailable. Check systemctl --user status hyprdikta{,-ui}.service' >&2
+echo 'hyprdikta unavailable. Check systemctl --user status hyprdikta{,-ui}.service' >&2
 exit 1

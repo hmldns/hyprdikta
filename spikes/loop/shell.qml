@@ -232,13 +232,13 @@ ShellRoot {
 
     FloatingWindow {
         visible: true
-        title: "HyprDikta  ·  Scratchpad"
+        title: "hyprdikta  ·  Scratchpad"
         implicitWidth: 500
         implicitHeight: 380
         color: "#101e19"
         Text {
             x: 24; y: 24
-            text: "HyprDikta   /   Scratchpad"
+            text: "hyprdikta   /   Scratchpad"
             font.pixelSize: 18
             color: root.jade
         }
@@ -318,7 +318,7 @@ ShellRoot {
                 x: 38; y: 19; width: parent.width - 164
                 font.pixelSize: 16; font.weight: Font.DemiBold; color: "#dfede5"
                 elide: Text.ElideRight
-                text: "HyprDikta · " + (root.waiting ? "Waiting" : root.paused ? "Holding" : root.review ?
+                text: "hyprdikta · " + (root.waiting ? "Waiting" : root.paused ? "Holding" : root.review ?
                           (root.message === "Copied" ? "Copied" : root.copyOnly ? "Check text" : "Pending") : root.recording ? (root.mode === "review" ? "Preview" : root.mode === "tty" ? "Terminal" : "Live") : root.busy ? "Working" : "Local")
             }
             Action {

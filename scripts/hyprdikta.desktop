@@ -1,6 +1,6 @@
 [Desktop Entry]
 Type=Application
-Name=HyprDikta
+Name=hyprdikta
 Comment=Open local dictation controls
 Categories=Audio;Utility;
 Exec=hyprdikta show

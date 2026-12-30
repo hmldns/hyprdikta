@@ -1,5 +1,5 @@
 [Unit]
-Description=HyprDikta dictation controls
+Description=hyprdikta dictation controls
 PartOf=graphical-session.target
 Wants=hyprdikta.service
 After=hyprdikta.service

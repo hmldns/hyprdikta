@@ -9,7 +9,7 @@ FloatingWindow {
     required property string notice
     signal change(string key, var value)
     visible: false
-    title: "HyprDikta · Settings"
+    title: "hyprdikta · Settings"
     implicitWidth: Math.min(theme.form, screen.width - 2 * theme.margin)
     implicitHeight: Math.min(theme.formHeight, screen.height - 64)
     color: theme.bg
@@ -33,7 +33,7 @@ FloatingWindow {
                 Row {
                     width: parent.width
                     Text {
-                        text: "HyprDikta"
+                        text: "hyprdikta"
                         color: window.theme.fg
                         font.family: window.theme.family
                         font.pixelSize: window.theme.title

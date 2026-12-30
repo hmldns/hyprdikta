@@ -146,7 +146,7 @@ ShellRoot {
     }
     function activate() {
         if (settingsWindow.visible) return
-        if (!ready) { shown=true; problem="Service unavailable. Check HyprDikta status."; return }
+        if (!ready) { shown=true; problem="Service unavailable. Check hyprdikta status."; return }
         if (recording) send("stop")
         else if (idle && prefs.immediate) start()
         else shown=true

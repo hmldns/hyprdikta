@@ -9,7 +9,7 @@ THREADS=2 RUNS=7 ./probe bench
 ./probe stream
 ./probe bench recording.wav
 HYPRDIKTA_LANG=uk ./probe stream recording.wav
-PHRASES='HyprDikta|Wayland' LOW_CPU=1 ./probe mic 8
+PHRASES='hyprdikta|Wayland' LOW_CPU=1 ./probe mic 8
 ```
 
 Use short clips. Bench buffers the entire file, excludes FFmpeg and model loading from decoding time, warms up once and checks that all measured transcripts agree. Stream replays 20 ms chunks as fast as possible. First words are measured on the audio timeline. Push time includes printing drafts. Live microphone capture is opt-in, limited to 1–60 seconds and writes no recording. Text is visible in terminal scrollback. The final transcript goes to stdout and diagnostics to stderr.

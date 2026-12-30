@@ -57,7 +57,7 @@ def go_back(target):
 def describe(info, target, prompt, mode):
     app = target[2] or "Application"
     if target[1] == os.getppid():
-        app, kind = "HyprDikta", "Scratchpad"
+        app, kind = "hyprdikta", "Scratchpad"
     elif prompt.matches(target):
         app, kind = "Alacritty", "Test prompt"
     elif is_terminal(target):
@@ -228,7 +228,7 @@ class Prompt:
             listener.bind(path)
             listener.listen(1)
             listener.settimeout(4)
-            self.proc = sp.Popen(["alacritty", "--class", "hyprdikta-test", "--title", "HyprDikta test prompt",
+            self.proc = sp.Popen(["alacritty", "--class", "hyprdikta-test", "--title", "hyprdikta test prompt",
                                   "--config-file", "/dev/null", "-e", sys.executable,
                                   str(Path(__file__).with_name("terminal.py")), path],
                                  stdin=sp.DEVNULL, stdout=sp.DEVNULL, stderr=sp.DEVNULL)

@@ -286,6 +286,9 @@ mod tests {
         a["address"] = json!("0x1;foo");
         assert!(Target::parse(&a).is_none());
         assert!(blocked(&json!({"class":"pinentry-qt"})));
+        for title in ["hyprdikta · Settings", "HYPRDIKTA · Settings"] {
+            assert!(blocked(&json!({"class":"editor","title":title})));
+        }
     }
     #[test]
     fn focus_guard_rejects_focus_round_trip_and_socket_loss() {

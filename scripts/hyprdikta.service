@@ -1,5 +1,5 @@
 [Unit]
-Description=HyprDikta local speech service
+Description=hyprdikta local speech service
 PartOf=graphical-session.target
 After=pipewire.service
 

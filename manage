@@ -94,7 +94,7 @@ def install():
     if existing:
         verify()
     elif app.exists() or any(p.exists() or p.is_symlink() for p in external):
-        sys.exit("Refusing to replace an unmanaged HyprDikta installation.")
+        sys.exit("Refusing to replace an unmanaged hyprdikta installation.")
     build()
     app.parent.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(dir=app.parent) as tmp:

@@ -8,7 +8,7 @@ import subprocess
 import sys
 from pathlib import Path
 
-label = "Dictate with HyprDikta"
+label = "Dictate with hyprdikta"
 config = (
     Path(os.environ.get("XDG_CONFIG_HOME", Path.home() / ".config"))
     / "hyprdikta/hotkey"
@@ -28,7 +28,7 @@ def execute(code):
 
 if sys.argv[1] == "remove":
     for b in binds:
-        if b.get("description") != label:
+        if (b.get("description") or "").casefold() != label.casefold():
             continue
         m, k = b["modmask"], b["key"].upper()
         if not re.fullmatch("[A-Z0-9]", k) or m & ~sum(masks.values()):
@@ -42,9 +42,9 @@ elif spec != "OFF":
     mask = sum(masks[m] for m in set(mods))
     for b in binds:
         if b["modmask"] == mask and b["key"].upper() == key:
-            if b.get("description") == label:
+            if (b.get("description") or "").casefold() == label.casefold():
                 sys.exit(0)
-            sys.exit(f"{spec} already assigned. Skipping HyprDikta shortcut.")
+            sys.exit(f"{spec} already assigned. Skipping hyprdikta shortcut.")
     execute(
         f'hl.bind("{chord(mask, key)}", hl.dsp.global("hyprdikta:activate"), {{ description = "{label}" }})'
     )

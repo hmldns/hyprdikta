@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Measure both HyprDikta units, including their helpers. No transcript collection."""
+"""Measure both hyprdikta units, including their helpers. No transcript collection."""
 
 import argparse
 import itertools

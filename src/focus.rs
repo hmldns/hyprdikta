@@ -4,6 +4,7 @@ pub struct FocusGuard(pub(crate) std::os::unix::net::UnixStream, pub(crate) Stri
 
 pub fn blocked(class: &str, title: &str) -> bool {
     let class = class.to_lowercase();
+    let title = title.to_lowercase();
     [
         "pinentry",
         "keepass",
@@ -17,8 +18,8 @@ pub fn blocked(class: &str, title: &str) -> bool {
     ]
     .iter()
     .any(|name| class.contains(name))
-        || title.starts_with("HyprDikta")
-        || title.to_lowercase().contains("password")
+        || title.starts_with("hyprdikta")
+        || title.contains("password")
 }
 
 impl FocusGuard {

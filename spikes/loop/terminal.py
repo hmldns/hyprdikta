@@ -19,7 +19,7 @@ def editor(screen, sock):
         screen.erase()
         if height < 4 or width < 8:
             return
-        screen.addnstr(0, 0, "HyprDikta / disposable terminal prompt   Esc closes", width-1, curses.A_BOLD)
+        screen.addnstr(0, 0, "hyprdikta / disposable terminal prompt   Esc closes", width-1, curses.A_BOLD)
         screen.addnstr(1, 0, "Live" if armed else "Focus here and tap Record. No commands run.", width-1)
         cols = max(1, width-4)
         offset = max(0, pos - cols + 1)

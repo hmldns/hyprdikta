@@ -13,7 +13,7 @@ ShellRoot {
         implicitWidth: 420
         implicitHeight: 140
         visible: true
-        title: "HyprDikta disposable field"
+        title: "hyprdikta disposable field"
         color: "#22262c"
         TextInput {
             id: field

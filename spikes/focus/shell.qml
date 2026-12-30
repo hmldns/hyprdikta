@@ -30,7 +30,7 @@ ShellRoot {
                 x: 18
                 anchors.verticalCenter: parent.verticalCenter
                 spacing: 4
-                Text { text: "HyprDikta   /   Focus test"; font.pixelSize: 17; color: "white" }
+                Text { text: "hyprdikta   /   Focus test"; font.pixelSize: 17; color: "white" }
                 Text { text: "Tap count   " + panel.taps; font.pixelSize: 14; color: "#a5d5c1" }
             }
             Rectangle {

@@ -1,4 +1,4 @@
-# HyprDikta implementation checklist
+# hyprdikta implementation checklist
 
 The first release is a standalone local dictation widget. Activate it, speak, see provisional words, receive committed text in the original window, then stop. The [spikes](spikes.md) are disposable references. See the [review report](review.md) for measured results, open hardware checks and a walkthrough. Checked tasks have implementation or test evidence. A layer stays open until its acceptance checks pass.
 
