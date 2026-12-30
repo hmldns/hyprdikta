@@ -80,7 +80,7 @@ If you stop during silence, the widget stays open with **No speech detected**. T
 
 ## History
 
-Tap **History** just above the **More** chevron on the compact toolbar, or run `hyprdikta history` to open it directly without starting the microphone. You can browse and copy earlier entries during dictation. Finish the current run before using **Insert again**. Each run with words appears once, newest first. A timestamp, icon and short preview identify the original outcome. Tap a row to read the full text. History keeps the toolbar at its current width. Tap **History** again to return to the previous view.
+Tap **History** just above the **More** chevron on the compact toolbar, or run `hyprdikta history` to open it directly without starting the microphone. You can browse and copy earlier entries during dictation. Finish the current run before using **Insert again**. Each run with words appears once, newest first. A timestamp, icon and short preview identify the original outcome. Scroll down for older entries. Tap the text to expand or collapse it in place. The small × at the top right and the **History** button both return to the previous view without changing the toolbar width.
 
 | Status | What happened |
 | --- | --- |
@@ -92,13 +92,13 @@ Tap **History** just above the **More** chevron on the compact toolbar, or run `
 | Failed | Check the original prompt for partially delivered words. |
 | Cancelled | Cancellation stopped delivery and kept the text. |
 
-**Copy** replaces the clipboard with the full text. Clipboard managers may retain their own copies. **Insert again** and the arrow beside a row type the entire entry into the currently focused window. Check the displayed destination and any words already there first. No Enter is sent. Opening History, copying and inserting leave the original entry and its timestamp unchanged. Reopen an entry to deliberately insert it again. There is no automatic retry after a focus change or interruption.
+Each row has three buttons. **Copy** (overlapping squares) puts the full text on the clipboard, even when the preview is shortened. Clipboard managers may retain their own copies. **Insert again** (curved arrow) types the entire entry into the focused window. Check the displayed destination and any words already there first. No Enter is sent. Opening History, copying and inserting leave the original entry and its timestamp unchanged. Reopen an entry to deliberately insert it again. There is no automatic retry after a focus change or interruption.
 
 **Privacy and recovery.** Saving is on by default. The app updates a single local record as recognition changes. A restart leaves the live session empty and preserves the last saved text for manual recovery. No audio, window titles or target addresses go into History. Text is stored unencrypted in a private SQLite file at `$XDG_STATE_HOME/hyprdikta/history.sqlite3`, normally `~/.local/state/hyprdikta/history.sqlite3`. Other software running as your user may read it.
 
 - In Settings, turn off **Save text history** before a private recording. This applies to new runs and leaves previous entries available until expiry.
 - **Keep saved text for** defaults to three days after the last change. Choose 1, 3, 7 or 30 days. Shortening this interval removes older entries immediately. Expiry is checked on connection, periodically while connected and before history access.
-- To remove one entry, open it and choose **Delete → Confirm delete**. Uninstalling leaves user data in place. After uninstall, remove the history database if you no longer need it.
+- To remove an entry, tap its trash icon and confirm with the check mark. The confirmation expires after four seconds. Uninstalling leaves user data in place. After uninstall, remove the history database if you no longer need it.
 
 ## Desktop and lifecycle
 

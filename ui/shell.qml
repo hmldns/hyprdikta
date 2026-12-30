@@ -189,7 +189,7 @@ ShellRoot {
         else if (shown && next.session.phase!=="idle")
             panel.outgoing=null
         if (next.history) {
-            historyPane.receive(next.history)
+            historyPane.receive(next.history,next.request)
             delete next.history
         }
         if (next.languages) languages=next.languages
@@ -200,7 +200,7 @@ ShellRoot {
                 shown=historyOpen || prefs.keepOpen || !!next.historyFailed
                 if (historyOpen) {
                     panel.outgoing=null
-                    if (!historyPane.selected) historyPane.list(0)
+                    historyPane.recordingFinished()
                 } else if (shown) {
                     panel.outgoing=null
                     clearView()
@@ -700,12 +700,14 @@ ShellRoot {
                 anchors.margins: panel.pad+Math.max(card.borderLeft,card.borderTop)
                 visible: app.historyOpen && app.shown
                 theme: look
-                days: app.prefs.historyDays ?? 3
                 idle: app.idle
                 destination: app.candidate?.address || ""
                 appName: app.candidateName
-                onRequest: payload=>app.send("history",null,payload)
-                onBack: app.historyOpen=false
+                onRequest: payload=>{
+                    app.send("history",null,payload)
+                    historyPane.serial=app.serial
+                }
+                onClose: app.historyOpen=false
             }
             Flickable {
                 id: page

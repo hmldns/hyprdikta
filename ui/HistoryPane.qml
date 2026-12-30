@@ -1,28 +1,27 @@
 import QtQuick
+import QtQuick.Controls as C
 import Quickshell
 
-// Lives on the non-focusable widget layer. Navigation never starts dictation.
+// One scroll position for previews and full entries. The service owns the text.
 Item {
     id: root
     required property var theme
     required property string destination
     required property string appName
-    required property int days
     required property bool idle
     signal request(var payload)
-    signal back()
-    implicitHeight: header.implicitHeight+footer.implicitHeight+2*theme.gap+
-        Math.max(theme.body*7, selected ? words.implicitHeight : entries.contentHeight)
-    property var rows: []
+    signal close()
+    readonly property int rowHeight: 44 + theme.body*3 + theme.gap
+    implicitHeight: header.implicitHeight + theme.gap + rowHeight*Math.min(6,Math.max(2,rows.count))
+    ListModel { id: rows }
     property var selected: null
-    property int page: 0
+    property var pending: null
+    property double serial: 0
     property bool more: false
-    property double token: 0
-    property string message: ""
-    property bool warning: false
-    property bool waiting: false
-    property bool confirmDelete: false
-    readonly property bool canInsert: idle && !!destination && !!token && !waiting
+    property double copied: 0
+    property double confirmDelete: 0
+    property string error: ""
+    readonly property bool canInsert: idle && !!destination && !pending
     readonly property var names: ({inserted:"Inserted", submitted:"Submitted", cancelled:"Cancelled",
         pending:"Pending", partial:"Partial", failed:"Failed", interrupted:"Interrupted"})
     function ink(status) {
@@ -30,57 +29,106 @@ Item {
         if (status==="failed") return theme.error
         return status==="cancelled" ? theme.fg : theme.warn
     }
-    function stamp(entry) {
-        const date=new Date(entry.time*1000)
-        const today=date.toDateString()===new Date().toDateString()
-        return Qt.formatDateTime(date,today ? "hh:mm" : "MMM d hh:mm")
+    function stamp(seconds) {
+        const date=new Date(seconds*1000)
+        return Qt.formatDateTime(date,date.toDateString()===new Date().toDateString() ? "hh:mm" : "MMM d hh:mm")
     }
-    function clear() {
-        rows=[]; selected=null; token=0; waiting=false; confirmDelete=false
-        message=""; warning=false; more=false
+    function reset() {
+        pending=null
+        selected=null
+        more=false
+        copied=0
+        confirmDelete=0
+        error=""
+        rows.clear()
+        if (visible) ask({op:"list"})
     }
-    function ask(data) {
-        if (waiting || !visible) return
-        waiting=true; confirmDelete=false; message=""; warning=false
+    function ask(data, intent, index) {
+        if (pending || !visible) return
+        confirmDelete=0
+        error=""
+        pending={intent:intent, index:index, id:data.entry, target:destination}
         request(data)
     }
-    function list(index) {
-        page=index
-        ask({op:"list",page:index})
+    function recordingFinished() {
+        if (!selected && !pending && entries.atYBeginning) reset()
     }
-    function insert(id) {
-        if (!canInsert) return
-        ask({op:"insert",entry:id,token:token,destination:destination})
-        token=0
+    function loadOlder() {
+        if (!more || pending || !visible || error || !rows.count) return
+        // ListView can still report its previous height immediately after append.
+        if (entries.atYBeginning && rows.count*rowHeight>entries.height) return
+        if (entries.atYEnd || entries.contentY-entries.originY + entries.height + rowHeight >= entries.contentHeight)
+            ask({op:"list",before:rows.get(rows.count-1).keyId})
     }
-    function receive(result) {
-        if (!visible || !waiting) return
-        waiting=false
+    function remove(index) {
+        const id=rows.get(index).keyId
+        if (selected?.id===id) selected=null
+        rows.remove(index)
+    }
+    function receive(result, requestId) {
+        if (!visible || !pending || requestId!==serial) return
+        const action=pending
+        pending=null
         if (result.error) {
-            message=result.error; warning=true; token=0
-        } else if (result.inserted) {
-            message="Inserted once. No Enter sent."
-        } else if (result.deleted) {
-            list(page)
-        } else if (result.item) {
-            selected=result.item; token=result.token
-            detail.contentY=0
+            error=result.error
         } else if (result.items) {
-            if (!result.items.length && page>0) {list(page-1); return}
-            selected=null; rows=result.items; token=result.token; more=result.more
-            entries.positionViewAtBeginning()
+            for (const item of result.items)
+                rows.append({keyId:item.id, time:item.time, verdict:item.verdict,
+                    snippet:item.text, expires:item.expires, delivery:""})
+            more=result.more
+        } else if (result.inserted) {
+            rows.setProperty(action.index,"delivery","sent")
+        } else if (result.deleted) {
+            remove(action.index)
+        } else if (result.item && result.item.id===action.id) {
+            if (action.intent==="copy") {
+                Quickshell.clipboardText=result.item.text
+                copied=action.id
+                feedback.restart()
+            } else if (action.intent==="insert") {
+                // Fetch the one-use grant on demand, even for older pages.
+                // Never redirect the click to a newly focused application.
+                if (!canInsert || destination!==action.target) {
+                    error="Destination changed. Nothing inserted."
+                    return
+                }
+                rows.setProperty(action.index,"delivery","blocked")
+                ask({op:"insert",entry:action.id,token:result.token,destination:action.target},"send",action.index)
+            } else {
+                selected=result.item
+                rows.setProperty(action.index,"delivery","")
+                Qt.callLater(reveal,action.index)
+            }
         }
+        Qt.callLater(loadOlder)
     }
-    onVisibleChanged: {clear(); if (visible) list(0)}
+    function reveal(index) {
+        if (!visible || !selected || index>=rows.count || rows.get(index).keyId!==selected.id) return
+        entries.forceLayout()
+        const item=entries.itemAtIndex(index)
+        if (item && item.y+item.height>entries.contentY+entries.height)
+            entries.positionViewAtIndex(index, ListView.Beginning)
+    }
+    onVisibleChanged: reset()
+    Timer {
+        id: feedback
+        interval: 1600
+        onTriggered: root.copied=0
+    }
+    Timer {
+        id: confirmation
+        interval: 4000
+        onTriggered: root.confirmDelete=0
+    }
     Timer {
         running: root.visible
         repeat: true
         interval: 1000
         onTriggered: {
-            if (!root.waiting && root.rows.some(row=>row.expires*1000<=Date.now())) {
-                root.clear()
-                root.list(0)
-            }
+            if (root.pending) return
+            const now=Date.now()
+            for (let i=rows.count-1;i>=0;--i)
+                if (rows.get(i).expires*1000<=now) root.remove(i)
         }
     }
     component Caption: Text {
@@ -90,168 +138,159 @@ Item {
         textFormat: Text.PlainText
         wrapMode: Text.Wrap
     }
-    component Button: ActionButton {
+    component IconButton: ActionButton {
+        id: button
+        required property string symbol
+        property color ink: root.theme.fg
+        width: 44
+        height: 44
         theme: root.theme
-        enabled: !root.waiting
-        Accessible.name: text
+        Accessible.name: tooltipText
+        Glyph { anchors.centerIn: parent; symbol: button.symbol; ink: button.ink }
     }
     Column {
         id: header
         width: parent.width
-        spacing: root.theme.gap
-        Row {
+        Item {
             width: parent.width
-            spacing: root.theme.gap
-            Button {
-                id: backButton
-                text: root.selected ? "List" : "Back"
-                onClicked: root.selected ? root.list(root.page) : root.back()
-            }
+            height: 44
             Caption {
+                id: title
                 anchors.verticalCenter: parent.verticalCenter
+                text: "History"
                 font.bold: true
                 font.pixelSize: root.theme.body
-                width: parent.width-backButton.width-parent.spacing
-                text: root.selected ? root.names[root.selected.verdict]+" · "+root.stamp(root.selected) : "History · "+root.days+(root.days===1 ? " day" : " days")
-                color: root.selected ? root.ink(root.selected.verdict) : root.theme.accent
+                color: root.theme.accent
+            }
+            Caption {
+                anchors { left:title.right; leftMargin:root.theme.gap; right:dismiss.left; verticalCenter:parent.verticalCenter }
+                text: root.idle && root.destination ? "→ "+root.appName : ""
+                maximumLineCount: 1
+                elide: Text.ElideMiddle
+                wrapMode: Text.NoWrap
+            }
+            IconButton {
+                id: dismiss
+                anchors.right: parent.right
+                quiet: true
+                symbol: "close"
+                tooltipText: "Close history"
+                onClicked: root.close()
             }
         }
         Caption {
             width: parent.width
-            text: !root.idle ? "Browse and copy earlier dictations. Finish the current run to insert again."
-                : root.selected ? "Copy replaces the clipboard. Insert again types the full text without Enter."
-                : "Tap text to preview or copy. The arrow inserts the full text without Enter."
-        }
-        Caption {
-            width: parent.width
-            elide: Text.ElideMiddle
-            maximumLineCount: 1
-            wrapMode: Text.NoWrap
-            color:root.theme.accent
-            visible: root.idle
-            text: root.destination ? "Insert again → "+root.appName : "Focus a window to insert"
-        }
-        Caption {
-            width: parent.width
-            visible: !!root.selected && (root.selected.sent>0 || ["interrupted","failed"].includes(root.selected.verdict))
-            color: root.theme.warn
-            text: "Check for words already inserted."
-        }
-        Caption {
-            width: parent.width
-            visible: !!root.message || root.waiting
-            text: root.waiting ? "Working…" : root.message
-            color: root.warning ? root.theme.error : root.theme.success
+            visible: !!root.error
+            text: root.error
+            color: root.theme.error
         }
     }
     ListView {
         id: entries
-        visible: !root.selected
-        anchors { top:header.bottom; bottom:footer.top; left:parent.left; right:parent.right; margins:0; topMargin:root.theme.gap; bottomMargin:root.theme.gap }
-        clip:true
+        anchors { top:header.bottom; topMargin:root.theme.gap; bottom:parent.bottom; left:parent.left; right:parent.right }
+        clip: true
         boundsBehavior: Flickable.StopAtBounds
-        model: root.rows
+        model: rows
+        C.ScrollBar.vertical: C.ScrollBar { policy: C.ScrollBar.AsNeeded }
+        onContentYChanged: Qt.callLater(root.loadOlder)
+        onContentHeightChanged: Qt.callLater(root.loadOlder)
+        onMovementStarted: root.confirmDelete=0
         Caption {
             anchors.centerIn: parent
-            visible: !root.waiting && !root.rows.length && !root.message
+            visible: !root.pending && !rows.count && !root.error
             text: root.idle ? "No saved dictations" : "No earlier dictations"
         }
         delegate: Item {
             id: row
-            required property var modelData
-            width: entries.width
-            height: Math.max(56,root.theme.body*4.5)
-            Button {
-                anchors { left:parent.left; right:again.left; top:parent.top; bottom:parent.bottom }
-                quiet:true
-                Accessible.name: root.names[row.modelData.verdict]+" · "+root.stamp(row.modelData)
-                onClicked: root.ask({op:"open",entry:row.modelData.id})
+            required property int index
+            required property double keyId
+            required property double time
+            required property string verdict
+            required property string snippet
+            required property string delivery
+            readonly property bool expanded: root.selected?.id===keyId
+            readonly property bool confirming: root.confirmDelete===keyId
+            width: entries.width-root.theme.gap
+            height: Math.max(root.rowHeight,44+words.implicitHeight+root.theme.gap*2)
+            function toggle() {
+                if (root.pending) return
+                root.confirmDelete=0
+                if (expanded) root.selected=null
+                else root.ask({op:"open",entry:keyId},"expand",index)
+            }
+            Rectangle {
+                anchors.fill: parent
+                visible: row.expanded
+                color: root.theme.accent
+                opacity: 0.09
+            }
+            Item {
+                id: summary
+                anchors { left:parent.left; right:actions.left; rightMargin:root.theme.gap }
+                height: 44
                 Glyph {
                     id: statusIcon
                     anchors.verticalCenter: parent.verticalCenter
-                    symbol: row.modelData.verdict
+                    symbol: row.verdict
                     ink: root.ink(symbol)
                 }
-                Column {
-                    anchors { left:statusIcon.right; right:parent.right; verticalCenter:parent.verticalCenter; margins:root.theme.gap }
-                    Caption {
-                        width: parent.width
-                        text: root.stamp(row.modelData)+" · "+root.names[row.modelData.verdict]
-                        color: statusIcon.ink
-                        elide: Text.ElideRight
-                        maximumLineCount: 1
-                    }
-                    Caption {
-                        width:parent.width
-                        text:row.modelData.text
-                        font.pixelSize: root.theme.body
-                        maximumLineCount: 1
-                        elide: Text.ElideRight
+                Caption {
+                    anchors { left:statusIcon.right; leftMargin:root.theme.gap; right:parent.right; verticalCenter:parent.verticalCenter }
+                    text: row.confirming ? "Delete this entry?" : root.stamp(row.time)+" · "+root.names[row.verdict]
+                    color: row.confirming ? root.theme.error : statusIcon.ink
+                    elide: Text.ElideRight
+                    maximumLineCount: 2
+                }
+                TapHandler { onTapped: row.toggle() }
+            }
+            Row {
+                id: actions
+                anchors.right: parent.right
+                spacing: Math.ceil(root.theme.gap/2)
+                IconButton {
+                    id: copyButton
+                    symbol: root.copied===row.keyId ? "insert" : "copy"
+                    ink: root.copied===row.keyId ? root.theme.success : root.theme.fg
+                    tooltipText: "Copy full text"
+                    enabled: !root.pending
+                    onClicked: root.ask({op:"open",entry:row.keyId},"copy",row.index)
+                }
+                IconButton {
+                    id: insertButton
+                    symbol: row.delivery==="sent" ? "insert" : "again"
+                    ink: root.theme.accent
+                    tooltipText: "Insert again without Enter"
+                    enabled: root.canInsert && !row.delivery
+                    onClicked: root.ask({op:"open",entry:row.keyId},"insert",row.index)
+                }
+                IconButton {
+                    id: deleteButton
+                    symbol: row.confirming ? "insert" : "trash"
+                    ink: row.confirming ? root.theme.error : root.theme.fg
+                    tooltipText: row.confirming ? "Confirm delete" : "Delete"
+                    enabled: !root.pending
+                    onClicked: {
+                        if (row.confirming) root.ask({op:"delete",entry:row.keyId},"delete",row.index)
+                        else {
+                            root.confirmDelete=row.keyId
+                            confirmation.restart()
+                        }
                     }
                 }
             }
-            Button {
-                id: again
-                anchors.right:parent.right
-                anchors.verticalCenter:parent.verticalCenter
-                width:44
-                height:44
-                quiet:true
-                enabled: root.canInsert
-                tooltipText: "Insert again without Enter"
-                Accessible.name: tooltipText
-                Glyph {anchors.centerIn:parent; symbol:"again"; ink:root.theme.accent}
-                onClicked: root.insert(row.modelData.id)
+            Caption {
+                id: words
+                anchors { left:parent.left; right:parent.right; top:summary.bottom; topMargin:root.theme.gap/2 }
+                text: row.expanded ? root.selected?.text ?? "" : row.snippet
+                font.pixelSize: root.theme.body
+                maximumLineCount: row.expanded ? 2147483647 : 2
+                elide: row.expanded ? Text.ElideNone : Text.ElideRight
+                Accessible.role: Accessible.Button
+                Accessible.name: row.expanded ? "Collapse dictation" : "Expand dictation"
+                Accessible.onPressAction: row.toggle()
+                TapHandler { onTapped: row.toggle() }
             }
             Rectangle { anchors.bottom:parent.bottom; width:parent.width; height:1; color:root.theme.fg; opacity:0.14 }
-        }
-    }
-    Flickable {
-        id: detail
-        visible: !!root.selected
-        anchors { top:header.bottom; bottom:footer.top; left:parent.left; right:parent.right; topMargin:root.theme.gap; bottomMargin:root.theme.gap }
-        contentHeight: words.implicitHeight
-        clip:true
-        boundsBehavior:Flickable.StopAtBounds
-        Caption {
-            id: words
-            width:detail.width
-            text:root.selected?.text ?? ""
-            font.pixelSize:root.theme.body
-        }
-    }
-    Flow {
-        id: footer
-        anchors.bottom:parent.bottom
-        width:parent.width
-        spacing:root.theme.gap
-        Button {visible:!root.selected && root.page>0; text:"Newer"; onClicked: root.list(root.page-1)}
-        Button {visible:!root.selected && root.more; text:"Older"; onClicked: root.list(root.page+1)}
-        Button {visible:!root.selected && !root.token; text:"Refresh"; onClicked: root.list(root.page)}
-        Button {
-            visible: !!root.selected
-            text:"Copy"
-            onClicked:{
-                Quickshell.clipboardText=root.selected.text
-                root.confirmDelete=false
-                root.message="Copied to clipboard"
-                root.warning=false
-            }
-        }
-        Button {
-            visible: !!root.selected
-            text:"Insert again"
-            enabled:root.canInsert
-            primary:true
-            onClicked: root.insert(root.selected.id)
-        }
-        Button {
-            visible: !!root.selected
-            text:root.confirmDelete ? "Confirm delete" : "Delete"
-            onClicked: {
-                if (root.confirmDelete) root.ask({op:"delete",entry:root.selected.id})
-                else root.confirmDelete=true
-            }
         }
     }
 }

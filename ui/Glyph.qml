@@ -26,6 +26,7 @@ Shape {
         failed: "M12 3 L22 21 H2 Z M12 10 V14 M12 17 V17.3",
         interrupted: "M12 3 a9 9 0 1 1 -0.01 0 M9 9 V15 M15 9 V15",
         cancelled: "M6 6 L18 18 M18 6 L6 18",
+        trash: "M3 6 H21 M9 6 V3 H15 V6 M5 6 L6 21 H18 L19 6 M10 10 V17 M14 10 V17",
         again: "M4 5 H16 a5 5 0 0 1 0 10 H4 M9 10 L4 15 L9 20",
         more: "M9 5 L16 12 L9 19",
         close: "M6 6 L18 18 M18 6 L6 18"

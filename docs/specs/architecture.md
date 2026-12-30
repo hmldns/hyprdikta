@@ -21,7 +21,7 @@ The first service accepts one widget at a time. Directory and socket permissions
 
 The engine owns one SQLite row per nonempty run. Changes to provisional text overwrite the same row. Committed text is saved before dispatch and the delivery outcome is updated afterwards. A crash can leave an interrupted checkpoint with uncertain delivery. Only text and outcome metadata survive, with no live handles. A conflicting final revision replaces the complete draft.
 
-Clients can request previous entries while recording. The engine excludes the active checkpoint and blocks reinsertion until idle. Only that response contains history data. The last list or preview grants a single insertion attempt for a displayed ID. The engine resolves text from storage, verifies the displayed destination against the active window, checks printability and uses the existing focus guard. This operation starts no recording, creates no row, queues no retry and sends no Enter. Copy is a local widget action.
+Clients can request previous entries while recording. The engine excludes the active checkpoint and blocks reinsertion until idle. Only that response contains history data. Scrolling loads older previews by ID. Expanding, copying and inserting request the full entry on demand. The last list or preview grants a single insertion attempt for a displayed ID. The widget captures the destination at the tap and checks it again before using the grant. The engine resolves text from storage, verifies the displayed destination against the active window, checks printability and uses the existing focus guard. This operation starts no recording, creates no row, queues no retry and sends no Enter. Copy is a local widget action.
 
 ## Boundaries
 

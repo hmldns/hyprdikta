@@ -64,10 +64,11 @@ sed -i '/^            Hyprland.refreshToplevels()/a\            console.log("Rec
 # synthetic press through the same MultiPointTouchArea in this test copy only.
 sed -i 's/mouseEnabled: false/mouseEnabled: true/' "$panel/shell.qml"
 # Test coordinates stay in the disposable shell. No transcript enters IPC metrics.
-sed -i '/^                moreX:/i\                recordX:recordKey.mapToItem(null,22,22).x, recordY:recordKey.mapToItem(null,22,22).y, historyX:historyKey.mapToItem(null,22,22).x, historyY:historyKey.mapToItem(null,22,22).y, settingsVisible:settingsKey.visible, settingsX:settingsKey.mapToItem(null,32,22).x, settingsY:settingsKey.mapToItem(null,32,22).y, backX:historyPane.backPoint().x, backY:historyPane.backPoint().y, copyX:historyPane.copyPoint().x, copyY:historyPane.copyPoint().y, historyCopied:historyPane.message.startsWith("Copied to clipboard") && Quickshell.clipboardText===historyPane.selected?.text, historyList:historyPane.rows.length>0, historyDetail:!!historyPane.selected, historyReady:historyPane.canInsert, historyInserted:historyPane.message.startsWith("Inserted once"), firstX:historyPane.first().x, firstY:historyPane.first().y, reuseX:historyPane.reuse().x, reuseY:historyPane.reuse().y,' "$panel/shell.qml"
-sed -i '/id: root$/a\    function backPoint() {return backButton.mapToItem(null,24,22)}\n    function copyPoint() {return copyButton.mapToItem(null,24,22)}\n    function first() {return entries.mapToItem(null,42,24)}\n    function reuse() {return insertButton.mapToItem(null,24,22)}' "$panel/HistoryPane.qml"
-sed -i '/text:"Copy"$/a\            id: copyButton' "$panel/HistoryPane.qml"
-sed -i '/text:"Insert again"$/a\            id: insertButton' "$panel/HistoryPane.qml"
+sed -i '/target: "dictation"/a\        function scrollHistory(): void { historyPane.scrollToEnd() }' "$panel/shell.qml"
+sed -i 's/return JSON.stringify({phase:/return JSON.stringify(Object.assign(historyPane.testMetrics(),{phase:/;s/bodySize:look.body})/bodySize:look.body}))/' "$panel/shell.qml"
+sed -i '/^                moreX:/i\                recordX:recordKey.mapToItem(null,22,22).x, recordY:recordKey.mapToItem(null,22,22).y, historyX:historyKey.mapToItem(null,22,22).x, historyY:historyKey.mapToItem(null,22,22).y, settingsVisible:settingsKey.visible, settingsX:settingsKey.mapToItem(null,32,22).x, settingsY:settingsKey.mapToItem(null,32,22).y,' "$panel/shell.qml"
+sed -i '/^    id: root$/r tests/history-metrics.qml' "$panel/HistoryPane.qml"
+sed -i '/^            id: row$/a\            function point(action) {return ({first:words,copy:copyButton,reuse:insertButton,remove:deleteButton})[action].mapToItem(null,20,12)}' "$panel/HistoryPane.qml"
 qs -p "$panel" >"$work/app.log" 2>&1 &
 ui=$!
 ipc(){ qs ipc -p "$panel" call dictation "$@"; }
@@ -313,6 +314,16 @@ wait_for ".expanded==false and .panelHeight==$barHeight and .panelWidth<80"
 hyprctl -j activewindow | jq -e --argjson pid "$term" '.pid==$pid'
 # History occupies the old chevron slot. More sits directly below it.
 wait_for '(.expanded|not) and (.settingsVisible|not) and .recordY<.returnY and .returnY<.historyY and .historyY<.moreY'
+# More than one page, with a known first entry longer than a list preview.
+python3 - "$work/.local/state/hyprdikta/history.sqlite3" <<'FIXTURES'
+import sqlite3, sys, time
+with sqlite3.connect(sys.argv[1]) as db:
+    now=int(time.time())
+    for i in range(14):
+        body="Frozen lake. "*15+"End." if i==13 else f"Sample {i}"
+        db.execute("INSERT INTO runs(started,updated,verdict,body,sent) VALUES(?,?,?,?,0)",
+                   (now,now,"pending",body))
+FIXTURES
 # Browse without moving focus or expanding the toolbar, then insert once.
 compactWidth=$(ipc metrics | jq .barWidth)
 before=$(wc -c < "$work/typed")
@@ -320,21 +331,28 @@ tap_control history
 wait_for ".historyOpen and .historyList and .historyReady and (.settingsVisible|not) and (.expanded|not) and .barWidth==$compactWidth"
 if [[ -n ${HD_INSPECT:-} ]]; then sleep .2; grim "$work/compact-history.png"; fi
 sleep .3
-tap_control first
-wait_for '.historyDetail and .historyReady'
-sleep .3
+wait_for '.historyCount==12 and .historyScrollable'
+collapsed=$(ipc metrics | jq .rowHeight)
 tap_control copy
-wait_for '.historyCopied and .historyReady'
+wait_for '.historyCopied and (.historyDetail|not) and .historyReady'
+tap_control first
+wait_for ".historyDetail and .rowHeight>$collapsed and .historyReady and .historyScrollable"
+if [[ -n ${HD_INSPECT:-} ]]; then sleep .2; grim "$work/expanded-row.png"; fi
+sleep .3
+tap_control first
+wait_for "(.historyDetail|not) and .rowHeight==$collapsed"
 sleep .2
 [[ $(wc -c < "$work/typed") == "$before" ]]
 tap_control reuse
 wait_for '.historyInserted and (.historyReady|not) and .phase=="idle"'
 after=$(wc -c < "$work/typed")
-[[ $after -gt $before ]]
+[[ $((after-before)) == 199 ]]
 tap_control reuse
 sleep .3
 [[ $(wc -c < "$work/typed") == "$after" ]]
 hyprctl -j activewindow | jq -e --argjson pid "$term" '.pid==$pid'
+ipc scrollHistory
+wait_for '.historyCount>12'
 tap_control history
 wait_for '(.expanded|not) and (.historyList|not)'
 echo "History preview, copy, single reuse and unchanged terminal focus passed."
@@ -366,7 +384,11 @@ wideSize=$(ipc metrics | jq -c '[.barWidth,.panelWidth]')
 tap_control history
 wait_for ".historyOpen and .expanded and .historyList and [.barWidth,.panelWidth]==$wideSize"
 sleep .3
-tap_control back
+tap_control remove
+wait_for '.historyConfirm'
+tap_control remove
+wait_for '(.historyConfirm|not) and .historyCount==11'
+tap_control dismiss
 wait_for ".settingsVisible and (.historyOpen|not) and .expanded and [.barWidth,.panelWidth]==$wideSize"
 echo "History preserved compact and expanded toolbar widths."
 sleep .3
